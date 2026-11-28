@@ -1,6 +1,6 @@
-const C='covert-v12-release-1';
+const C='covert-v13-release-1';
 const SDK='covert-firebase-sdk-10.14.1';
-const shell=['./','./index.html','./manifest.webmanifest','./icon.png','./firebase-sync.mjs','./sync-core.mjs','./shared-core.mjs'];
+const shell=['./','./index.html','./manifest.webmanifest','./icon.png','./firebase-sync.mjs','./sync-core.mjs','./shared-core.mjs','./guest-core.mjs','./guest-qr.mjs'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(shell.map(x=>new Request(x,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('covert-')&&k!==C&&k!==SDK).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 async function serve(request){
@@ -12,7 +12,7 @@ async function serve(request){
  }catch(_){}
  const saved=await cache.match(request);
  if(saved)return saved;
- if(request.mode==='navigate'){const page=await cache.match('./index.html');if(page)return page;}
+ if(request.mode==='navigate'&&!new URL(request.url).pathname.endsWith('/guest.html')){const page=await cache.match('./index.html');if(page)return page;}
  return Response.error();
 }
 function sdkRequest(request){const u=new URL(request.url);return request.method==='GET'&&u.origin==='https://www.gstatic.com'&&/^\/firebasejs\/10\.14\.1\/[a-zA-Z0-9._-]+\.js$/.test(u.pathname)&&!u.search;}
