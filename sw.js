@@ -1,6 +1,6 @@
-const C='covert-v11-release-1';
+const C='covert-v12-release-1';
 const SDK='covert-firebase-sdk-10.14.1';
-const shell=['./','./index.html','./manifest.webmanifest','./icon.png','./firebase-sync.mjs','./sync-core.mjs'];
+const shell=['./','./index.html','./manifest.webmanifest','./icon.png','./firebase-sync.mjs','./sync-core.mjs','./shared-core.mjs'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(shell.map(x=>new Request(x,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('covert-')&&k!==C&&k!==SDK).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 async function serve(request){
