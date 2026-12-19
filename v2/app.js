@@ -165,9 +165,17 @@ function conflictDialog() {
     ...Object.keys(c.mine || {}),
     ...Object.keys(c.theirs || {}),
   ]);
+  // If one device deleted the bottle, compare the surviving edit to the
+  // original. Do not bury the decision beneath an entire empty form.
+  const left = c.mine ?? c.before,
+    right = c.theirs ?? c.before;
   const different = [...fields].filter(
-    (k) => k !== "id" && canonical(c.mine?.[k]) !== canonical(c.theirs?.[k]),
+    (k) =>
+      k !== "id" &&
+      k !== "name" &&
+      canonical(left?.[k]) !== canonical(right?.[k]),
   );
+  const count = review.conflicts.length - review.decisions.size;
   const option = (record, action, label) => `<section><h3>${label}</h3>${
     record
       ? "<b>" +
@@ -194,7 +202,7 @@ function conflictDialog() {
  ${btn(action, record ? "Keep " + label.toLowerCase() : "Keep deletion", null, "primary")}</section>`;
   show(
     "Review changes",
-    `<p>Both copies changed. Choose which to keep for ${esc((c.mine || c.theirs).name)}. Nothing syncs until you resolve all ${review.conflicts.length} conflicts.</p><div class="pair choices">${option(c.mine, "localChoice", "This device")}${option(c.theirs, "cloudChoice", "Cloud copy")}</div>`,
+    `<p>Choose which version to keep. ${count === 1 ? "This is the last change to review." : count + " changes left."} ${!c.theirs ? "Keeping the device copy creates a new record." : ""}</p><div class="pair choices">${option(c.mine, "localChoice", "This device")}${option(c.theirs, "cloudChoice", "Cloud copy")}</div>`,
   );
 }
 async function synchronize(pending, remote) {
@@ -830,7 +838,8 @@ async function scan() {
         }
       },
     );
-    if (!el.isConnected || !el.querySelector("video")) controls.stop();
+    if (document.hidden || !el.isConnected || !el.querySelector("video"))
+      controls.stop();
     else stream = controls;
   } catch {
     if (el.isConnected) preview();
@@ -1412,6 +1421,11 @@ window.addEventListener("storage", (e) => {
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refresh();
+  else if ($("#preview video")) {
+    stream?.stop();
+    stream = null;
+    preview();
+  }
 });
 // Retire the old, unscoped read-only preview cache.
 del("private-shelf").catch(() => {});

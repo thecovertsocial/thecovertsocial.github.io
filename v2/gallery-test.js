@@ -1,8 +1,9 @@
 // Uses an empty isolated server. Generated records and amounts exist only in this test.
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { PNG } from "pngjs";
 import bwip from "bwip-js";
 import assert from "node:assert/strict";
 import { checkLayout } from "./visual.js";
@@ -18,22 +19,31 @@ const image = await bwip.toBuffer({
   padding: 20,
   backgroundcolor: "FFFFFF",
 });
-writeFileSync(dir + "/barcode.png", image);
-execFileSync("ffmpeg", [
-  "-loglevel",
-  "error",
-  "-loop",
-  "1",
-  "-i",
-  dir + "/barcode.png",
-  "-vf",
-  "scale=640:360:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2:white",
-  "-pix_fmt",
-  "yuv420p",
-  "-t",
-  "1",
+// A monochrome Y4M camera stream without a system video encoder.
+const png = PNG.sync.read(image);
+const pixels = 640 * 480;
+const frame = Buffer.alloc((pixels * 3) / 2, 128);
+frame.fill(235, 0, pixels);
+const scale = Math.min(600 / png.width, 360 / png.height);
+const w = Math.floor(scale * png.width),
+  h = Math.floor(scale * png.height);
+for (let y = 0; y < h; y++)
+  for (let x = 0; x < w; x++) {
+    const dark =
+      png.data[
+        4 * (Math.floor(y / scale) * png.width + Math.floor(x / scale))
+      ] < 128;
+    frame[
+      (y + Math.floor((480 - h) / 2)) * 640 + x + Math.floor((640 - w) / 2)
+    ] = dark ? 16 : 235;
+  }
+writeFileSync(
   dir + "/video.y4m",
-]);
+  Buffer.concat([
+    Buffer.from("YUV4MPEG2 W640 H480 F25:1 Ip A1:1 C420jpeg\n"),
+    ...Array.from({ length: 25 }, () => [Buffer.from("FRAME\n"), frame]).flat(),
+  ]),
+);
 const server = spawn(process.execPath, ["server.js"], {
   env: {
     ...process.env,

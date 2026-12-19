@@ -21,7 +21,7 @@ npm run package
 npm start
 ```
 
-On another system use the normal npm cache. Set CHROMIUM to your Chromium or Chrome executable if needed. TEST_OCR=1 optionally enables and checks the older server-side Tesseract path for a synthetic test image. The app uses on-device OCR by default. The full suite requires FFmpeg to create a synthetic camera stream. Screenshots and databases are generated in unique temporary test folders. Copy wanted artifacts to persistent storage. Service worker versions include the client and worker source hashes. Rebuild after changing code, close older tabs and reload.
+On another system use the normal npm cache. Set CHROMIUM to your Chromium or Chrome executable if needed. TEST_OCR=1 optionally enables and checks the older server-side Tesseract path for a synthetic test image. The app uses on-device OCR by default. The full suite generates a monochrome synthetic camera stream from a PNG without system video tools. Screenshots and databases are generated in unique temporary test folders. Copy wanted artifacts to persistent storage. Service worker versions include the client and worker source hashes. Rebuild after changing code, close older tabs and reload.
 
 - `npm test` runs the browser, API, synchronization, offline and recovery suites using ephemeral databases on loopback ports 4189 and 4191.
 - `npm run test:gallery` runs the camera, layout and accessibility checks and saves screenshots on port 4194. It never seeds a real database. All gallery names, artwork, amounts and ratings illustrate test fixtures.

@@ -12,7 +12,7 @@
     "preview": "node preview.js",
     "test:gallery": "node gallery-test.js",
     "test:all": "npm test && npm run test:gallery",
-    "test:rules": "npx -y firebase-tools@15.14.0 emulators:exec --project demo-covert-social-rules --config firebase-rules-test.json --only firestore \"node rules-test.js\""
+    "test:rules": "npx -y firebase-tools@15.14.0 emulators:exec --project demo-covert-social-rules --config firebase-rules-test.json --only firestore \"node --import ./test-diagnostics.js rules-test.js\""
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.2",
@@ -35,6 +35,7 @@
     "esbuild": "^0.28.2",
     "hidane": "^0.7.0",
     "playwright": "^1.66.1",
+    "pngjs": "^7.0.0",
     "prettier": "^3.10.3"
   },
   "engines": {

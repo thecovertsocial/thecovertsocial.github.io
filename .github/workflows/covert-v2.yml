@@ -6,38 +6,53 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: v2
+env:
+  CHROMIUM: /usr/bin/google-chrome
 jobs:
-  preview:
+  browser:
     if: github.event.repository.private == false
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    defaults:
-      run:
-        working-directory: v2
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - run: npm ci
       - run: npm audit --audit-level=high
       - run: npm run build
-      - run: npm run test:all
-        env:
-          CHROMIUM: /usr/bin/google-chrome
-      - uses: actions/setup-java@v4
+      - run: node --import ./test-diagnostics.js test.js
+      - run: node --import ./test-diagnostics.js sync-test.js
+        if: ${{ !cancelled() }}
+      - run: node --import ./test-diagnostics.js gallery-test.js
+        if: ${{ !cancelled() }}
+  firebase:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
-      - run: npm run test:rules
+      - run: npm ci
       - run: npm run build:firebase
+      - run: npm run test:rules
       - name: Verify the static app against official local emulators
-        env:
-          CHROMIUM: /usr/bin/google-chrome
+        if: ${{ !cancelled() }}
         run: |
           python3 -m http.server 4193 --bind 127.0.0.1 --directory firebase-dist &
           web=$!
           trap 'kill "$web"' EXIT
-          npx -y firebase-tools@15.14.0 emulators:exec --project demo-covert-social --only auth,firestore "node firebase-test.js"
+          npx -y firebase-tools@15.14.0 emulators:exec --project demo-covert-social --only auth,firestore "node --import ./test-diagnostics.js firebase-test.js"
