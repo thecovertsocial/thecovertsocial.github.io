@@ -34,7 +34,10 @@ function valid(x) {
     !x ||
     typeof x.id !== "string" ||
     !x.id.trim() ||
-    !x.name?.trim() ||
+    x.deleted === true ||
+    typeof x.name !== "string" ||
+    typeof x.brand !== "string" ||
+    !x.name.trim() ||
     !x.brand?.trim()
   )
     return false;

@@ -46,29 +46,54 @@ export const attrs = [
   "photo",
   "tasting",
 ];
+export function validCode(value) {
+  const raw = String(value);
+  if (!/^(\d{8}|\d{12,14})$/.test(raw)) return false;
+  return (
+    [...raw]
+      .reverse()
+      .reduce((sum, n, i) => sum + Number(n) * (i % 2 ? 3 : 1), 0) %
+      10 ===
+    0
+  );
+}
+const key = (row) =>
+  row.barcode
+    ? String(row.barcode).padStart(14, "0")
+    : normalize([row.brand, row.name, row.edition, row.size].join(" "));
 export function suggestions(rows, q) {
-  const words = normalize(q).split(" ").filter(Boolean);
-  const unique = new Map();
+  const query = normalize(q).trim();
+  const words = [...new Set(query.split(" ").filter((w) => w.length > 1))];
+  if (!words.length) return [];
+  const unique = new Map(),
+    barcode = validCode(query);
   for (const row of rows) {
-    const key =
-      row.barcode ||
-      normalize([row.brand, row.name, row.edition, row.size].join(" "));
+    const id = key(row);
+    if (unique.has(id)) continue;
+    const name = normalize(row.name);
     const label = normalize(
       [
+        name,
         row.brand,
-        row.name,
         row.edition,
         row.barcode,
         row.category,
         row.distillery,
       ].join(" "),
     );
-    const score = words.reduce((s, w) => s + Number(label.includes(w)), 0);
-    if (score && !unique.has(key))
-      unique.set(key, {
+    const score = barcode
+      ? Number(id === query.padStart(14, "0"))
+      : words.reduce(
+          (s, w) => s + (name.includes(w) ? 4 : label.includes(w) ? 2 : 0),
+          0,
+        ) + (name === query ? 10 : 0);
+    if (score)
+      unique.set(id, {
         score,
         row: Object.fromEntries(
-          attrs.filter((k) => row[k]).map((k) => [k, row[k]]),
+          attrs
+            .filter((k) => row[k] !== undefined && row[k] !== "")
+            .map((k) => [k, row[k]]),
         ),
       });
   }
@@ -77,11 +102,15 @@ export function suggestions(rows, q) {
     .slice(0, 5)
     .map((x) => x.row);
 }
+
 const cache = new Map();
+let lastLookup = 0;
 export async function lookup(code) {
-  if (!/^(\d{8}|\d{12,14})$/.test(code))
-    throw Error("Enter an 8, 12, 13 or 14 digit barcode.");
+  if (!validCode(code)) throw Error("Enter an 8, 12, 13 or 14 digit barcode.");
   if (cache.has(code)) return cache.get(code);
+  if (Date.now() - lastLookup < 1500)
+    throw Error("Please wait before the next lookup.");
+  lastLookup = Date.now();
   const r = await fetch(
     "https://world.openfoodfacts.org/api/v2/product/" +
       code +
@@ -97,7 +126,13 @@ export async function lookup(code) {
     barcode: code,
     brand: p.brands || "",
     category:
-      types.find((t) => normalize(p.categories).includes(normalize(t))) || "",
+      [...types]
+        .sort((a, b) => b.length - a.length)
+        .find((t) =>
+          (" " + normalize(p.categories) + " ").includes(
+            " " + normalize(t) + " ",
+          ),
+        ) || "",
     size: p.quantity?.match(/^(\d+)\s*ml$/i)?.[1] || "",
     abv: p.nutriments?.alcohol_100g || "",
     source:
@@ -127,6 +162,7 @@ export async function lookup(code) {
       }
     } catch {}
   }
+  if (cache.size >= 32) cache.delete(cache.keys().next().value);
   cache.set(code, item);
   return item;
 }
@@ -167,11 +203,38 @@ export function catalogRows(input) {
       !/^data:image\/(jpeg|webp|png);base64,[a-zA-Z0-9+/=]+$/.test(row.photo)
     )
       throw Error("Catalog photos must be embedded JPEG, WebP or PNG images.");
-    byKey.set(
-      row.barcode ||
-        normalize([row.brand, row.name, row.edition, row.size].join(" ")),
-      row,
-    );
+    byKey.set(key(row), row);
   }
   return [...byKey.values()];
+}
+
+// Optional, local CSV import. Review archives are a name index only. In
+// particular, neither ratings nor user-reported prices are product metadata.
+export async function parseCatalog(file) {
+  if (!/\.csv$/i.test(file.name))
+    return catalogRows(JSON.parse(await file.text()));
+  const { parse } = await import("csv-parse/browser/esm/sync");
+  const rows = parse(await file.text(), {
+    columns: true,
+    bom: true,
+    trim: true,
+    skip_empty_lines: true,
+    max_record_size: 1000000,
+  });
+  if (!rows.length || rows.length > 20000)
+    throw Error("Use a catalog of 1–20,000 rows.");
+  if ("Whisky Name" in rows[0]) {
+    const unique = new Map();
+    for (const row of rows) {
+      const name = row["Whisky Name"].trim();
+      if (name)
+        unique.set(name.toLowerCase(), {
+          name,
+          source: "Local whisky name index · unverified",
+        });
+    }
+    if (!unique.size) throw Error("No whisky names found.");
+    return [...unique.values()];
+  }
+  return catalogRows(rows);
 }

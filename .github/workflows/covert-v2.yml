@@ -24,6 +24,20 @@ jobs:
       - run: npm ci
       - run: npm audit --audit-level=high
       - run: npm run build
-      - run: npm test
+      - run: npm run test:all
         env:
           CHROMIUM: /usr/bin/google-chrome
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm run test:rules
+      - run: npm run build:firebase
+      - name: Verify the static app against official local emulators
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+        run: |
+          python3 -m http.server 4193 --bind 127.0.0.1 --directory firebase-dist &
+          web=$!
+          trap 'kill "$web"' EXIT
+          npx -y firebase-tools@15.14.0 emulators:exec --project demo-covert-social --only auth,firestore "node firebase-test.js"

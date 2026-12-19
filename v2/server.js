@@ -68,6 +68,7 @@ function transaction(fn) {
   }
 }
 const assets = {
+  gz: "application/octet-stream",
   html: "text/html",
   js: "text/javascript",
   css: "text/css",
@@ -89,7 +90,7 @@ createServer(async (req, res) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' https://world.openfoodfacts.org https://images.openfoodfacts.org; style-src 'self' 'unsafe-inline'",
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' https://world.openfoodfacts.org https://images.openfoodfacts.org; style-src 'self' 'unsafe-inline'",
   );
   const reply = (data) => {
     res.setHeader("Content-Type", "application/json");
@@ -166,7 +167,7 @@ createServer(async (req, res) => {
             run(
               "DELETE FROM shares WHERE owner=? AND key=? AND kind='reset' AND expires>?",
               email,
-              digest(String(b.code)),
+              digest(String(b.code).trim()),
               now(),
             ).changes,
             "Invalid or expired recovery code",
@@ -226,7 +227,32 @@ createServer(async (req, res) => {
     }
     if (b.actor)
       check(b.actor === me, "Account changed. Reload this page.", 401);
-    if (path === "ocr") {
+    if (path === "recovery") {
+      limit("recovery:" + me, 5);
+      const user = one("SELECT * FROM users WHERE email=?", me);
+      const hash = await derive(pw, user.salt);
+      check(
+        timingSafeEqual(hash, user.hash) &&
+          one(
+            "SELECT email FROM sessions WHERE key=? AND expires>?",
+            sid,
+            now(),
+          )?.email === me,
+        "Verify your current password.",
+      );
+      const code = token();
+      transaction(() => {
+        run("DELETE FROM shares WHERE owner=? AND kind='reset'", me);
+        run(
+          "INSERT INTO shares VALUES(?,?,'reset',NULL,?,NULL)",
+          digest(code),
+          me,
+          now() + 365 * day,
+        );
+      });
+      return reply({ code });
+    }
+    if (path === "ocr" && process.env.TEST_OCR === "1") {
       limit("ocr:" + me, 5);
       check(
         /^data:image\/jpeg;base64,/.test(b.photo) && b.photo.length < 3000000,

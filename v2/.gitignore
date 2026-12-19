@@ -6,3 +6,10 @@ public/app.js
 public/app.js.LEGAL.txt
 public/sw.js
 public/*.woff2
+firebase-debug*.log
+firestore-debug*.log
+firebase-dist/
+.firebase/
+public/label-*
+public/eng.traineddata.gz
+firebase-export-*

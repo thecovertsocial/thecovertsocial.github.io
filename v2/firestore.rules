@@ -1,0 +1,95 @@
+// Prototype for the isolated Standard-mode emulator only. Never deploy over V1.
+// users/{uid}/bottles/{id}: record map with immutable id, brand/name or tombstone.
+// users/{uid}/members/{member}: immutable manager role + one-use code.
+// users/{uid}/shared/current: owner UID and code for the vault this user joined.
+// users/{uid}/sharing/invite: private current invitation code and expiry (ms).
+// users/{uid}/guest/current: private current token.
+// invites/{code}: owner, expiry in ms and usedBy, initially empty.
+// guestViews/{token}: immutable owner-created snapshot with projected rows,
+// updated/expiry in ms. Token possession permits a single document get.
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function mine(uid) {return request.auth != null && request.auth.uid == uid;}
+  function code(value) {return value is string && value.matches('^[0-9a-f]{48}$');}
+  function future(t,days) {return t is int && t > request.time.toMillis() &&
+    t <= request.time.toMillis() + days*86400000 + 60000;}
+  function canManage(owner) {
+   return mine(owner) || (request.auth != null &&
+    exists(/databases/$(database)/documents/users/$(owner)/members/$(request.auth.uid)));
+  }
+  function validBottle(id) {
+   let b=request.resource.data.record;
+   return request.resource.data.keys().hasOnly(['record']) && b is map && b.id==id &&
+     ((b.keys().hasOnly(['id','deleted']) && b.deleted==true) ||
+      (!('deleted' in b) && b.name is string && b.name.size()>0 &&
+       b.brand is string && b.brand.size()>0 && b.keys().hasOnly([
+        'id','name','brand','category','type','edition','age','year','proof','abv',
+        'size','qty','distillery','country','region','status','price','value',
+        'date','location','rating','notes','favorite','photo','barcode','source',
+        'custom','tasting','valueSource','confidence','history','addedAt'])));
+  }
+  function validInvite(d) {
+   return d.keys().hasOnly(['owner','expires','usedBy']) && d.owner is string &&
+    d.usedBy is string && future(d.expires,1);
+  }
+  function claiming(owner,uid,c) {
+   let path=/databases/$(database)/documents/invites/$(c);
+   let before=get(path).data;
+   return mine(uid) && owner!=uid && code(c) && before.owner==owner &&
+    before.usedBy=='' && before.expires>request.time.toMillis() &&
+    getAfter(path).data.usedBy==uid;
+  }
+  function validPointer(uid,d) {
+   return d.keys().hasOnly(['owner','code']) && d.owner is string &&
+    claiming(d.owner,uid,d.code);
+  }
+  function validPublication(d) {
+   return d.keys().hasOnly(['token']) && code(d.token);
+  }
+  function validIssue(d) {
+   return d.keys().hasOnly(['code','expires']) && code(d.code) && future(d.expires,1);
+  }
+  function validView(d) {
+   return d.keys().hasOnly(['owner','rows','updated','expires']) &&
+    mine(d.owner) && d.rows is list && d.updated is int && future(d.expires,30);
+  }
+  match /users/{uid}/bottles/{id} {
+   allow read: if canManage(uid);
+   allow create: if canManage(uid) && validBottle(id) && !('deleted' in request.resource.data.record);
+   allow update: if canManage(uid) && validBottle(id) && !('deleted' in resource.data.record);
+  }
+  match /users/{owner}/members/{uid} {
+   allow get: if mine(owner) || mine(uid);
+   allow list,delete: if mine(owner);
+   allow create: if request.resource.data.keys().hasOnly(['role','code']) &&
+    request.resource.data.role=='manager' && claiming(owner,uid,request.resource.data.code);
+  }
+  match /users/{uid}/shared/current {
+   allow get: if mine(uid);
+   allow create,update: if mine(uid) && validPointer(uid,request.resource.data);
+  }
+  match /users/{uid}/sharing/invite {
+   allow get,delete: if mine(uid);
+   allow create,update: if mine(uid) && validIssue(request.resource.data);
+  }
+  match /users/{uid}/guest/current {
+   allow get,delete: if mine(uid);
+   allow create,update: if mine(uid) && validPublication(request.resource.data);
+  }
+  match /invites/{id} {
+   allow get: if request.auth!=null && code(id);
+   allow create: if code(id) && validInvite(request.resource.data) &&
+    mine(request.resource.data.owner) && request.resource.data.usedBy=='';
+   allow update: if validInvite(request.resource.data) && resource.data.usedBy=='' &&
+    mine(request.resource.data.usedBy) && !mine(resource.data.owner) &&
+    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy']);
+   allow delete: if mine(resource.data.owner);
+  }
+  match /guestViews/{token} {
+   allow get: if code(token) && resource.data.expires>request.time.toMillis();
+   allow create: if code(token) && validView(request.resource.data);
+   allow delete: if mine(resource.data.owner);
+  }
+ }
+}

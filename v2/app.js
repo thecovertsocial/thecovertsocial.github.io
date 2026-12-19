@@ -1,3 +1,8 @@
+import { bottleArt } from "./illustration.js";
+import { recognize, labelHints } from "./recognize.js";
+import { validCode } from "./catalog.js";
+import { validInventory } from "./validation.js";
+import { canonical, reconcile } from "./merge.js";
 import {
   Wine,
   Library,
@@ -22,13 +27,13 @@ import {
   Download,
   createElement,
 } from "lucide";
-import { get, set, del } from "idb-keyval";
+import { get, set, del, update } from "idb-keyval";
 import qr from "qrcode";
 import writeBook from "write-excel-file/browser";
 import readBook from "read-excel-file/browser";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import {
-  catalogRows,
+  parseCatalog,
   lookup,
   suggestions,
   types,
@@ -113,49 +118,197 @@ function show(title, html) {
   modal.scrollTop = 0;
 }
 async function api(path, body = {}) {
+  if (__FIREBASE__)
+    return (await import("./firebase-demo.js")).request(path, {
+      ...body,
+      actor: state.me,
+    });
+  const { base, ...data } = body;
   const r = await fetch("/" + path, {
+    signal: AbortSignal.timeout(20000),
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Vault": "2" },
-    body: JSON.stringify({ ...body, actor: state.me }),
+    body: JSON.stringify({ ...data, actor: state.me }),
   });
   const x = await r.json();
   if (!r.ok) throw Object.assign(Error(x.error), { status: r.status });
   return x;
 }
-const cacheKey = "private-shelf";
-async function cache() {
-  if (state.me === state.owner && state.me && prefs.trusted === state.me)
-    await set(cacheKey, { ...state, owners: [], links: [] });
+const namespace = __FIREBASE__ ? "firebase-demo" : "preview";
+const shelfKey = (uid) => "cs2:" + namespace + ":" + uid;
+const trusted = () =>
+  state.me && state.owner === state.me && prefs.trusted === state.me && !guest;
+let merging = false,
+  review = null;
+async function cache(snapshot = state) {
+  if (snapshot.owner !== snapshot.me || prefs.trusted !== snapshot.me) return;
+  const id = snapshot.me;
+  const copy = { ...snapshot, owners: [], links: [] };
+  await update(shelfKey(id), (previous) => {
+    // Never replace another tab's pending changes or a newer snapshot.
+    if (
+      previous?.stamp &&
+      previous.stamp !== state.stamp &&
+      (previous.pending || snapshot.pending || previous.rev > snapshot.rev)
+    )
+      throw Error(
+        "This device has newer changes in another tab. Reload before editing.",
+      );
+    copy.stamp = crypto.randomUUID();
+    return copy;
+  });
+  snapshot.stamp = copy.stamp;
+}
+function conflictDialog() {
+  const c = review.conflicts.find((x) => !review.decisions.has(x.id));
+  const fields = new Set([
+    ...Object.keys(c.mine || {}),
+    ...Object.keys(c.theirs || {}),
+  ]);
+  const different = [...fields].filter(
+    (k) => k !== "id" && canonical(c.mine?.[k]) !== canonical(c.theirs?.[k]),
+  );
+  const option = (record, action, label) => `<section><h3>${label}</h3>${
+    record
+      ? "<b>" +
+        esc(record.name) +
+        "</b>" +
+        different
+          .map(
+            (k) =>
+              "<p>" +
+              esc(labels[k] || k) +
+              " · " +
+              (k === "photo" && record.photo
+                ? art(record)
+                : esc(
+                    typeof record[k] === "object"
+                      ? JSON.stringify(record[k])
+                      : (record[k] ?? "—"),
+                  )) +
+              "</p>",
+          )
+          .join("")
+      : "<p>Deleted</p>"
+  }
+ ${btn(action, record ? "Keep " + label.toLowerCase() : "Keep deletion", null, "primary")}</section>`;
+  show(
+    "Review changes",
+    `<p>Both copies changed. Choose which to keep for ${esc((c.mine || c.theirs).name)}. Nothing syncs until you resolve all ${review.conflicts.length} conflicts.</p><div class="pair choices">${option(c.mine, "localChoice", "This device")}${option(c.theirs, "cloudChoice", "Cloud copy")}</div>`,
+  );
+}
+async function synchronize(pending, remote) {
+  const decisions = review?.remote === remote ? review.decisions : new Map();
+  const { rows, conflicts } = reconcile(
+    pending.base,
+    pending.rows,
+    remote.rows,
+    decisions,
+  );
+  if (conflicts.length) {
+    review = { pending, remote, conflicts, decisions };
+    state = pending;
+    offline = false;
+    render();
+    conflictDialog();
+    return false;
+  }
+  // A reviewed recovery of a remotely deleted bottle gets a new ID. Never overwrite a tombstone.
+  for (let i = 0; i < rows.length; i++) {
+    const id = rows[i].id;
+    if (
+      decisions.get(id) === "local" &&
+      !remote.rows.some((x) => x.id === id) &&
+      pending.base.some((x) => x.id === id)
+    )
+      rows[i] = { ...rows[i], id: crypto.randomUUID() };
+  }
+  if (canonical(rows) !== canonical(remote.rows)) {
+    try {
+      const written = await api("save", {
+        owner: remote.owner,
+        rev: remote.rev,
+        rows,
+        base: remote.rows,
+      });
+      remote = { ...remote, rows, rev: written.rev };
+    } catch (e) {
+      if (e.status === 409) {
+        review = null;
+        throw Error(
+          "Collection changed during review. Sync again to compare with the latest copy.",
+        );
+      }
+      throw e;
+    }
+  }
+  review = null;
+  state = { ...remote, stamp: pending.stamp };
+  offline = false;
+  close();
+  render();
+  if (trusted()) await cache();
+  else await del(shelfKey(pending.me));
+  toast("Changes synced");
+  return true;
 }
 async function load(owner, auto = false) {
   const prior = state;
   const next = await api("load", {
     owner,
-    knownRevision: auto && prior.owner === owner ? prior.rev : undefined,
+    knownRevision:
+      auto && !prior.pending && prior.owner === owner ? prior.rev : undefined,
   });
-  if (!next.rows) next.rows = prior.rows;
   if (auto && (busy || modal.open || prior !== state)) return;
   if (prior.me && prior.me !== next.me) return location.reload();
-  if (
-    auto &&
-    prior.rev === next.rev &&
-    !offline &&
-    JSON.stringify(prior.links) === JSON.stringify(next.links) &&
-    JSON.stringify(prior.owners) === JSON.stringify(next.owners)
-  )
-    return;
+  if (!next.rows) next.rows = prior.rows;
+  const copy =
+    next.owner === next.me
+      ? await get(shelfKey(next.me)).catch(() => null)
+      : null;
+  if (auto && (busy || modal.open || prior !== state)) return;
   if (next.owner !== prior.owner) {
     comp = [];
     blind = null;
     references = (await get("catalog:" + next.me).catch(() => [])) || [];
   }
-  state = next;
+  const pending =
+    prior.owner === next.owner && prior.me === next.me && prior.pending
+      ? prior
+      : copy?.pending
+        ? copy
+        : null;
+  if (pending) {
+    if (pending.me !== next.me || pending.owner !== next.owner)
+      throw Error("Account mismatch. Sign in again.");
+    if (auto && review) return;
+    if (copy?.pending && pending.stamp !== copy.stamp)
+      throw Error("Changes in another tab. Reload first.");
+    state = pending;
+    if (!auto) render();
+    merging = true;
+    try {
+      return await synchronize(pending, next);
+    } finally {
+      merging = false;
+    }
+  }
+  if (
+    auto &&
+    (prior.rev === next.rev ||
+      (__FIREBASE__ && canonical(prior.rows) === canonical(next.rows))) &&
+    !offline &&
+    JSON.stringify(prior.links) === JSON.stringify(next.links) &&
+    JSON.stringify(prior.owners) === JSON.stringify(next.owners)
+  )
+    return;
+  state = { ...next, stamp: copy?.stamp };
   offline = false;
   render();
   try {
     await cache();
   } catch {
-    toast("Offline copy unavailable. Check device storage.");
+    toast("Offline copy could not be updated. Check device storage.");
   }
 }
 async function start() {
@@ -174,18 +327,23 @@ async function start() {
   try {
     await load();
   } catch (e) {
-    if (e instanceof TypeError && prefs.trusted) {
-      const copy = await get(cacheKey);
-      if (copy && copy.me === prefs.trusted) {
+    if (isNetwork(e) && prefs.trusted) {
+      const copy = await get(shelfKey(prefs.trusted)).catch(() => null);
+      if (copy && copy.me === prefs.trusted && copy.me === copy.owner) {
         state = copy;
         offline = true;
+        references = (await get("catalog:" + copy.me).catch(() => [])) || [];
         render();
         return;
       }
     }
     if (e.status === 401) {
-      await del(cacheKey).catch(() => {});
+      delete prefs.trusted;
+      theme();
       auth("login");
+    } else if (state.pending) {
+      render();
+      toast(e.message);
     } else
       app.innerHTML =
         brand +
@@ -193,14 +351,89 @@ async function start() {
         btn("retry", "Try again", RefreshCw);
   }
 }
+function isNetwork(e) {
+  return (
+    e instanceof TypeError ||
+    e.name === "TimeoutError" ||
+    e.code === "unavailable" ||
+    e.code === "auth/network-request-failed"
+  );
+}
+async function save(rows) {
+  if (!validInventory(rows) || new Blob([JSON.stringify(rows)]).size > 31000000)
+    throw Error(
+      "Check record IDs, names, brands, quantities, amounts, photos and the 31 MB limit.",
+    );
+  const pending = {
+    ...state,
+    pending: true,
+    base: state.base || state.rows,
+    rows,
+  };
+  const stage = async () => {
+    if (!trusted())
+      throw Error(
+        "Reconnect to save. Only trusted personal vaults can edit offline.",
+      );
+    await cache(pending);
+    state = pending;
+    offline = true;
+    close();
+    render();
+    toast("Saved on this device. Reconnect to sync.");
+  };
+  if (offline || state.pending) return stage();
+  try {
+    const result = await api("save", {
+      owner: state.owner,
+      rev: state.rev,
+      rows,
+      base: state.rows,
+    });
+    state = { ...state, rows, rev: result.rev };
+  } catch (e) {
+    if (isNetwork(e)) return stage();
+    if (e.status !== 409) throw e;
+    if (trusted()) await cache(pending);
+    state = pending;
+    close();
+    render();
+    return load(state.owner);
+  }
+  close();
+  render();
+  toast("Collection saved");
+  try {
+    await cache();
+  } catch {
+    toast("Saved online. Offline copy could not be updated.");
+  }
+}
+
 function auth(action) {
+  if (__FIREBASE__ && action === "reset") {
+    app.innerHTML =
+      brand +
+      '<section class="auth"><form id="reset"><h1>Reset password</h1><p>Request a secure email reset link. The local emulator captures it without sending mail.</p>' +
+      field(
+        "email",
+        "Email address",
+        "",
+        "email",
+        'required autocomplete="username"',
+      ) +
+      submit("Request link") +
+      btn("login", "Sign in", null, "link") +
+      '<div role="alert"></div></form></section>';
+    return;
+  }
   const title = {
       login: "Welcome back",
       register: "Create account",
       reset: "Reset password",
     }[action],
     login = action === "login";
-  app.innerHTML = `<section class="welcome"><div class="art">${brand}<div><small>THE PRIVATE VAULT</small><h1>A private spirits<br>collection.</h1></div></div><div class="auth"><form id="${action}"><small>COVERT SOCIAL</small><h2>${title}</h2><p>${login ? "Sign in to your collection." : action === "register" ? "Choose a password of at least 12 characters." : "Ask the preview operator for a one-time code. It expires in 15 minutes."}</p>
+  app.innerHTML = `<section class="welcome"><div class="art">${brand}<div><small>THE PRIVATE VAULT</small><h1>A private spirits<br>collection.</h1></div></div><div class="auth"><form id="${action}"><small>MEMBER ACCESS</small><h2>${title}</h2><p>${login ? "Sign in to your collection." : action === "register" ? "Choose a password of at least 12 characters." : "Enter the single-use code saved from Settings or a temporary operator code."}</p>
  ${field("email", "Email address", "", "email", 'required autocomplete="username" placeholder="you@example.com"')}
  ${action === "reset" ? field("code", "Recovery code", "", "text", 'required autocomplete="one-time-code"') : ""}
  <div class="password">${field("password", login ? "Password" : "New password", "", "password", `required minlength="12" maxlength="256" placeholder="12 or more characters" autocomplete="${login ? "current" : "new"}-password"`)}${btn("eye", "Show password", Eye, "", true)}</div>
@@ -215,7 +448,7 @@ const total = (a) => a.reduce((n, x) => n + qty(x), 0);
 const art = (x) =>
   x.photo
     ? `<img loading="lazy" src="${esc(x.photo)}" alt="">`
-    : `<div class="bottle">${icon(Wine)}<small>${esc(x.category || "Spirit")}</small></div>`;
+    : bottleArt(x.category, x.name || x.brand, esc);
 const nav = [
   ["Collection", Library],
   ["Wishlist", Bookmark],
@@ -229,8 +462,8 @@ function render() {
   const navHTML = guest
     ? ""
     : `<nav>${nav.map(([p, i]) => btn(p, p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
-  app.innerHTML = `<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
- ${offline ? '<p role="status">Offline · Saved copy, read only</p>' : ""}
+  app.innerHTML = `${__FIREBASE__ ? "<small>Local emulators · synthetic data only</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
+ ${review || state.pending || offline ? `<div role="status" class="syncState">${offline ? "Offline · " : ""}${review ? "Changes need review" : state.pending ? "Edits saved locally · awaiting sync" : trusted() ? "Editing on this device" : "Read only"} ${btn("refresh", review ? "Review" : "Sync now", RefreshCw)}</div>` : ""}
  ${!guest && !mine ? `<p>Managing ${esc(state.owner)}</p>` : ""}
  <section class="content">${
    page === "Settings"
@@ -322,38 +555,69 @@ function results() {
           : b.i - a.i,
   );
   $("#results").innerHTML =
-    `<div class="row"><p>${rows.length} selections · ${esc(order)}</p>${guest ? "" : btn("random", "Surprise me", Shuffle, "link")}</div>` +
+    `<div class="row"><p>${rows.length} ${rows.length === 1 ? "selection" : "selections"} · ${esc(order)}</p>${guest ? "" : btn("random", "Surprise me", Shuffle, "link")}</div>` +
     (rows.length
-      ? `<div class="cards ${prefs.list ? "list" : ""}">${rows.map((x) => `<article><button data-act="view:${x.i}">${art(x)}<span class="info"><small>${esc(x.brand || x.category || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`).join("")}</div>`
+      ? `<div class="cards ${prefs.list ? "list" : ""}">${rows.map((x) => `<article><button data-act="view:${x.i}">${art(x)}<span class="info"><small>${esc(x.category || x.brand || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`).join("")}</div>`
       : `<div class="empty">${icon(Wine)}<h2>${state.rows.length ? "No matches" : "Your shelf awaits"}</h2><p>${state.rows.length ? "Try another search or filter." : guest ? "No bottles on display." : "Start with a label, a barcode or a name."}</p>${guest ? "" : btn(state.rows.length ? "clear" : "Add bottle", state.rows.length ? "Clear filters" : "Add your first bottle", Plus, "primary")}</div>`);
 }
 function insights(a) {
-  const paired = a.filter(
-    (x) =>
-      x.price !== "" && x.price != null && x.value !== "" && x.value != null,
-  );
-  return `<h1>Insights</h1><div class="panels">${[
-    ["Recorded cost", money(sum(a, "price"))],
-    ["Estimated value", money(sum(a, "value"))],
+  const priced = (x, k) => x[k] != null && x[k] !== "";
+  const paired = a.filter((x) => priced(x, "value") && priced(x, "price"));
+  const estimate = a.filter((x) => priced(x, "value"));
+  const cost = a.filter((x) => priced(x, "price"));
+  const delta = sum(paired, "value") - sum(paired, "price");
+  const percentage = sum(paired, "price")
+    ? ((100 * delta) / sum(paired, "price")).toFixed(1) + "%"
+    : "";
+  const metrics = [
     [
-      "Change · " + total(paired) + " priced bottles",
-      paired.length ? money(sum(paired, "value") - sum(paired, "price")) : "—",
+      "Est. value",
+      estimate.length ? money(sum(estimate, "value")) : "—",
+      total(estimate) + " valued",
     ],
-    ["Opened", total(a.filter((x) => x.status === "Opened"))],
-  ]
-    .map(([l, v]) => `<section><small>${l}</small><h2>${v}</h2></section>`)
-    .join(
-      "",
-    )}</div><p>In stock only. Missing amounts are excluded. Change compares bottles with both prices.</p><h2>By spirit</h2>${[
-    ...new Set(a.map((x) => x.category)),
-  ]
-    .map((c) => {
-      const n = total(a.filter((x) => x.category === c));
-      return `<div class="row">${esc(c || "Other")}<meter min="0" max="${total(a) || 1}" value="${n}"></meter>${n}</div>`;
-    })
-    .join(
-      "",
-    )}<h2>Tasting room</h2><div class="actions">${btn("blind", "Blind tasting", Shuffle)}${btn("random", "Random bottle", Wine)}${btn("compare", "Compare (" + comp.length + ")", Library)}</div>`;
+    [
+      "Cost",
+      cost.length ? money(sum(cost, "price")) : "—",
+      total(cost) + " priced",
+    ],
+    [
+      "Change",
+      paired.length ? money(delta) : "—",
+      percentage || "Both prices required",
+    ],
+    [
+      "Opened",
+      total(a.filter((x) => x.status === "Opened")),
+      total(a) + " in stock",
+    ],
+  ];
+  const groups = new Map();
+  for (const item of a) {
+    const name = item.category || "Other";
+    groups.set(name, (groups.get(name) || 0) + qty(item));
+  }
+  const colors = [
+    "#bb7437",
+    "#587868",
+    "#867096",
+    "#ce9a4c",
+    "#647285",
+    "#8d4840",
+  ];
+  const list = [...groups].sort((l, r) => r[1] - l[1]);
+  let start = 0;
+  const slices = list.map(([, count], i) => {
+    const stop = start + (count * 100) / (total(a) || 1);
+    const slice = colors[i % colors.length] + " " + start + "% " + stop + "%";
+    start = stop;
+    return slice;
+  });
+  const top = estimate.sort((l, r) => +r.value - +l.value).slice(0, 5);
+  return `<h1>Insights</h1><div class="panels metrics">${metrics.map(([title, value, note]) => `<section><small>${title}</small><h2>${value}</h2><span>${note}</span></section>`).join("")}</div>
+ <p>In stock only. Change compares the ${total(paired)} bottles with both a cost and a valuation.</p>
+ <div class="panels report"><section><h2>By spirit</h2>${list.length ? `<div class="breakdown"><div class="donut" style="background:conic-gradient(${slices.join(",")})"><span>${total(a)}<small>Bottles</small></span></div><div>${list.map(([title, n], i) => `<div class="legend"><i style="background:${colors[i % colors.length]}"></i>${esc(title)}<b>${n}</b></div>`).join("")}</div></div>` : "<p>Your breakdown appears when you add a bottle.</p>"}</section>
+ <section><h2>Most valuable</h2>${top.map((x) => `<button class="rank" data-act="view:${state.rows.indexOf(x)}"><span>${esc(x.name)}<span class="track"><i style="width:${(100 * Number(x.value)) / (Number(top[0].value) || 1)}%"></i></span></span>${money(x.value)}</button>`).join("") || "<p>Enter an estimated value to see the ranking per bottle.</p>"}</section></div>
+ <h2>Tasting room</h2><div class="actions">${btn("blind", "Blind tasting", Shuffle)}${btn("random", "Random bottle", Wine)}${btn("compare", "Compare (" + comp.length + ")", Library)}</div>`;
 }
 const labels = {
   name: "Product name",
@@ -409,7 +673,8 @@ const input = (k) =>
     }[k] || 'min="0" step="any"',
   );
 const fields = (keys) => keys.split(" ").map(input).join("");
-let matches = [],
+let scanRequest = 0,
+  matches = [],
   references = [];
 function edit(x) {
   draft = x || {
@@ -420,20 +685,21 @@ function edit(x) {
   show(
     x && state.rows.some((r) => r.id === x.id) ? "Edit bottle" : "Add bottle",
     `<form id="editor">
- <div class="actions">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
- <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Lookup sends only your barcode to Open Food Facts. Check all suggestions before saving.</p>
+ <div class="actions capture">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
+ <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. Look up code sends the barcode to Open Food Facts. Confirm details before saving.</p>
  ${input("name")}<div id="matches"></div>
  <div class="pair">${fields("brand category status qty")}</div>
  <datalist id="types">${opts(types)}</datalist><datalist id="statuses">${opts([...statuses, ...state.rows.map((x) => x.status)])}</datalist>
  <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${input("source")}</details>
  <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${select("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
  <details><summary>Tasting & organization</summary>${select("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
- <footer>${submit("Save bottle")}</footer></form>`,
+ <footer>${x ? "" : '<label class="check"><input type="checkbox" id="batch">Scan another after saving</label>'}${submit("Save bottle")}</footer></form>`,
   );
   preview();
   $("#editor").elements.namedItem("name").oninput = (e) =>
     suggest(e.target.value);
   $("#editor").elements.barcode.oninput = (e) => suggest(e.target.value);
+  const form = $("#editor");
   for (const id of ["camera", "photo"])
     $("#" + id).onchange = async (e) => {
       try {
@@ -444,28 +710,99 @@ function edit(x) {
         c.height = image.height * scale;
         c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
         image.close();
+        if (!form.isConnected) return;
+        stream?.stop();
         draft = { ...draft, photo: c.toDataURL("image/jpeg", 0.79) };
         preview();
         try {
           const code = (
             await new BrowserMultiFormatReader().decodeFromCanvas(c)
           ).getText();
-          $("#editor").elements.barcode.value = code;
-          suggest(code);
+          if (!validCode(code)) throw Error();
+          await identify(code);
         } catch {
-          toast("Photo added. Read label or enter details manually.");
+          await readLabel();
         }
       } catch {
         toast("Choose a supported photo.");
       }
     };
 }
+async function identify(code, external = false) {
+  const form = $("#editor");
+  if (!form) return;
+  code = code.trim();
+  form.elements.barcode.value = code;
+  suggest(code);
+  if (matches.length && !external) return;
+  if (!external && !prefs.external) {
+    $("#matches").innerHTML =
+      "<p>No local match. Try Look up code, scan the label or type the name below.</p>";
+    return;
+  }
+  if (!validCode(code))
+    throw Error("Check the barcode digits or enter bottle details manually.");
+  const request = ++scanRequest;
+  const current = () =>
+    request === scanRequest &&
+    form.isConnected &&
+    form.elements.barcode.value === code &&
+    form === document.querySelector("#editor");
+  $("#matches").innerHTML = '<p role="status">Checking Open Food Facts…</p>';
+  try {
+    const result = await lookup(code);
+    if (current()) suggest(code, result);
+  } catch (e) {
+    if (!current()) return;
+    suggest(code);
+    $("#matches").insertAdjacentHTML(
+      "afterbegin",
+      '<p role="status">No online result. Try a clear label photo, or enter a name and brand to continue.</p>',
+    );
+  }
+}
+async function readLabel() {
+  const form = $("#editor"),
+    photo = draft.photo;
+  const zone = $("#matches");
+  if (!photo) return;
+  zone.innerHTML = '<p role="status">Reading label on this device…</p>';
+  try {
+    const text = await recognize(photo);
+    if (!form.isConnected || draft.photo !== photo) return;
+    const hints = labelHints(text);
+    suggest(text);
+    if (matches.length) matches = matches.map((m) => ({ ...hints, ...m }));
+    if (!matches.length && Object.keys(hints).length) {
+      matches = [hints];
+      zone.innerHTML = btn("pick:0", "Use label details", Plus);
+    }
+    const hint = Object.entries(hints)
+      .map(([key, value]) => labels[key] + " " + value)
+      .join(" · ");
+    zone.insertAdjacentHTML(
+      "beforeend",
+      `<p>${esc(hint)}</p><details><summary>Label text</summary><p>${esc(text || "No text found.")}</p></details>`,
+    );
+    if (!matches.length)
+      zone.insertAdjacentHTML(
+        "afterbegin",
+        "<p>No match. Type the brand and name, or try a closer photo.</p>",
+      );
+  } catch {
+    if (form.isConnected)
+      zone.innerHTML =
+        "<p>Unable to read this label. Enter a name or try a well-lit photo.</p>";
+  }
+}
+
 function preview() {
   $("#preview").innerHTML = draft.photo
     ? `<div class="row">${art(draft)}${btn("ocr", "Read label")}${btn("removePhoto", "Remove", X, "", true)}</div>`
     : "";
 }
 function suggest(q, external) {
+  scanRequest++;
   matches = external
     ? [external]
     : suggestions([...references, ...state.rows], q);
@@ -484,14 +821,12 @@ async function scan() {
       { video: { facingMode: { ideal: "environment" } } },
       $("video"),
       (result, err, ctl) => {
-        if (result) {
+        if (result && validCode(result.getText())) {
           ctl.stop();
           if (!el.isConnected) return;
           const code = result.getText();
-          $("#editor").elements.barcode.value = code;
           preview();
-          suggest(code);
-          toast("Barcode captured. Tap Look up code for catalog results.");
+          identify(code).catch((e) => toast(e.message));
         }
       },
     );
@@ -513,7 +848,7 @@ function history(x) {
     a
       .map(
         (h) =>
-          `<p>${esc(h.date)} · ${esc(h.kind)} · ${esc(h.source)}<br><meter min="0" max="${max}" value="${h.amount}"></meter> ${money(h.amount)}</p>`,
+          `<div class="quote"><b>${esc(h.kind)}</b><b>${money(h.amount)}</b><span class="track"><i style="width:${(100 * h.amount) / max}%"></i></span><p>${esc(h.date)} · ${esc(h.source)}</p></div>`,
       )
       .join("")
   );
@@ -534,32 +869,16 @@ function view(i) {
 }
 function settings() {
   const mine = state.owner === state.me;
-  return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.me)}</p>${btn("logout", "Sign out")}${select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
+  return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
  ${btn("values", prefs.hideValue ? "Show card values" : "Hide card values")}</section>
- <section><h2>Local catalog</h2><p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use a JSON array with name, brand and source for each product. Import replaces this device’s catalog.</p></section>
+ <section><h2>Local catalog</h2><p>Optional automatic lookup sends unmatched scanned barcodes to Open Food Facts. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Import replaces this device’s catalog.</p></section>
  <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel contains bottle fields only.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
- ${mine ? `<p>On a private device, keep an unencrypted, read-only copy in this browser until sign-out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
+ ${mine ? `<p>Edit offline on this private device. Your unencrypted copy syncs on reconnect. Sync before signing out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
  <section><h2>Shared collections</h2><form id="join">${field("code", "Manager invitation code", "", "text", "required")}${submit("Join collection")}</form>
- ${mine ? `<p>Managers can read, export and edit the entire collection. Single-use invitations expire in 24 hours.</p>${btn("invite", "Invite manager", Plus)}` : ""}</section>
- ${mine ? `<section><h2>Guest showcase</h2><p>Anyone with the link can view bottle details for 30 days. Choose extra fields to share. Photos may reveal private details.</p><form id="guest">${["photo", "price", "value", "notes", "qty", "finished"].map((k) => `<label class="check"><input type="checkbox" name="${k}">${labels[k] || k}</label>`).join("")}${submit("Create guest link")}</form></section><section><h2>Access</h2>${state.links.map((x) => `<div class="row">${esc(x.member || x.kind + " · " + x.id.slice(0, 6))}${btn("revoke:" + x.id, "Revoke")}</div>`).join("") || "<p>No active sharing.</p>"}</section>` : ""}</div>`;
+ ${mine ? `<p>Managers can read, export and edit the entire collection. Single-use invitations expire in 24 hours. ${__FIREBASE__ ? "New invitations replace previous unused codes." : ""}</p>${btn("invite", "Invite manager", Plus)}` : ""}</section>
+ ${mine ? `<section><h2>Guest showcase</h2><p>Anyone with the link can view bottle details for 30 days. ${__FIREBASE__ ? "Publishing replaces the previous snapshot and link." : ""} Choose extra fields to share. Photos may reveal private details.</p><form id="guest">${["photo", "price", "value", "notes", "qty", "finished"].map((k) => `<label class="check"><input type="checkbox" name="${k}">${labels[k] || k}</label>`).join("")}${submit("Create guest link")}</form></section><section><h2>Access</h2>${state.links.map((x) => `<div class="row">${esc(x.member || x.kind + " · " + x.id.slice(0, 6))}${btn("revoke:" + x.id, "Revoke")}</div>`).join("") || "<p>No active sharing.</p>"}</section>` : ""}</div>`;
 }
-async function save(rows) {
-  if (offline) throw Error("Reconnect before editing.");
-  const result = await api("save", {
-    owner: state.owner,
-    rev: state.rev,
-    rows,
-  });
-  state = { ...state, rows, rev: result.rev };
-  close();
-  render();
-  toast("Collection saved");
-  try {
-    await cache();
-  } catch {
-    toast("Saved online. Offline copy could not be updated.");
-  }
-}
+
 const replace = (i, x) => save(state.rows.map((r, j) => (i === j ? x : r)));
 async function link(kind, options) {
   const { code } = await api("link", { kind, options });
@@ -571,9 +890,23 @@ async function link(kind, options) {
   );
 }
 async function formSubmit(id, v) {
+  if (id === "recovery") {
+    const { code } = await api("recovery", v);
+    show(
+      "Save your recovery code",
+      `<p>Store it securely. It works once, expires in one year and will not be shown again.</p><textarea aria-label="Recovery code" readonly>${esc(code)}</textarea>`,
+    );
+    return;
+  }
+  if ((state.pending && ["guest", "join"].includes(id)) || review)
+    throw Error("Sync your changes first.");
   if (["login", "register", "reset"].includes(id)) {
     await api(id, v);
-    await del(cacheKey);
+    if (__FIREBASE__ && id === "reset") {
+      auth("login");
+      toast("If the account exists, check for a reset link.");
+      return;
+    }
     await load();
     toast("Signed in");
     if (location.hash.startsWith("#invite=")) invitePrompt();
@@ -621,7 +954,13 @@ async function formSubmit(id, v) {
       clearFilters();
       page = x.status === "Wishlist" ? "Wishlist" : "Collection";
       if (x.status === "Finished") tab = "Finished";
+      const again = $("#batch")?.checked;
       await save([...state.rows, x]);
+      if (again && !review && state.rows.some((y) => y.id === x.id)) {
+        edit();
+        $("#batch").checked = true;
+        await scan();
+      }
     } else await replace(i, x);
   } else if (id === "filterForm") {
     category = v.category;
@@ -641,6 +980,8 @@ async function formSubmit(id, v) {
     });
     close();
     historyClear();
+    page = "Collection";
+    clearFilters();
     await load(owner);
     toast("Collection joined");
   }
@@ -717,6 +1058,29 @@ async function act(key) {
     id = args.join(":"),
     i = Number(id),
     x = state.rows?.[i];
+  if (a === "localChoice" || a === "cloudChoice") {
+    const c = review.conflicts.find((x) => !review.decisions.has(x.id));
+    review.decisions.set(c.id, a === "localChoice" ? "local" : "remote");
+    if (review.conflicts.some((x) => !review.decisions.has(x.id)))
+      return conflictDialog();
+    close();
+    const current = review;
+    return synchronize(current.pending, current.remote);
+  }
+  if (
+    review &&
+    !["close", "refresh", "backup", "Settings", "Collection", "view"].includes(
+      a,
+    )
+  )
+    throw Error("Review your changes first.");
+  if (state.pending && ["logout", "trust", "invite"].includes(a))
+    throw Error("Sync your changes first.");
+  if (a === "recovery")
+    return show(
+      "Emergency access",
+      `<form id="recovery"><p>Save a single-use code in your password manager. Creating a new code invalidates your previous code.</p>${field("password", "Current password", "", "password", 'required autocomplete="current-password"')}${submit("Create recovery code")}</form>`,
+    );
   if (a === "close") return close();
   if (a === "retry") return location.reload();
   if (a === "eye") {
@@ -733,12 +1097,16 @@ async function act(key) {
   }
   if (["register", "login", "reset"].includes(a)) return auth(a);
   if (a === "refresh") {
-    await load(state.owner);
-    return toast("Up to date");
+    const synced = await load(state.owner);
+    if (synced === undefined) toast("Up to date");
+    return;
   }
   if (a === "logout") {
-    await del(cacheKey);
+    if ((await get(shelfKey(state.me)))?.pending)
+      throw Error("Sync edits in your personal vault before signing out.");
     await api("logout");
+    await del(shelfKey(state.me));
+    localStorage.csLogout = crypto.randomUUID();
     delete prefs.trusted;
     theme();
     historyClear();
@@ -747,7 +1115,9 @@ async function act(key) {
   }
   if (a === "trust") {
     if (prefs.trusted === state.me) {
-      await del(cacheKey);
+      if ((await get(shelfKey(state.me)))?.pending)
+        throw Error("Sync pending edits first.");
+      await del(shelfKey(state.me));
       delete prefs.trusted;
     } else {
       prefs.trusted = state.me;
@@ -779,7 +1149,8 @@ async function act(key) {
   if (a === "view") return view(i);
   if (guest) return;
   if (a === "Add bottle" || a === "edit" || a === "scan") {
-    if (offline) throw Error("Offline copy is read only.");
+    if (offline && !trusted())
+      throw Error("Reconnect to edit this collection.");
     edit(a === "edit" ? x : null);
     if (a === "scan") await scan();
     return;
@@ -803,17 +1174,18 @@ async function act(key) {
     draft = { ...draft, photo: "" };
     return preview();
   }
-  if (a === "lookup") {
-    const el = $("#editor"),
-      code = el.elements.barcode.value.trim();
-    suggest(code);
-    const item = await lookup(code);
-    if (el.isConnected) suggest(code, item);
-    return;
+  if (a === "lookup")
+    return identify($("#editor").elements.barcode.value, true);
+  if (a === "ocr") return readLabel();
+  if (a === "external") {
+    prefs.external = !prefs.external;
+    theme();
+    return render();
   }
   if (a === "pick") {
     const el = $("#editor"),
       item = matches[i];
+    if (!item) return;
     for (const k of Object.keys(item))
       if (el.elements.namedItem(k) && item[k])
         el.elements.namedItem(k).value = item[k];
@@ -821,13 +1193,6 @@ async function act(key) {
     preview();
     $("#matches").innerHTML = "";
     return toast("Review suggested details before saving.");
-  }
-  if (a === "ocr") {
-    const { text } = await api("ocr", { photo: draft.photo });
-    if (!text) throw Error("No label detected or OCR unavailable.");
-    suggest(text);
-    $("#matches").insertAdjacentHTML("beforeend", "<p>" + esc(text) + "</p>");
-    return;
   }
   if (a === "fav") return replace(i, { ...x, favorite: !x.favorite });
   if (a === "increase" || a === "decrease") {
@@ -855,7 +1220,7 @@ async function act(key) {
       return toast("Select Compare on two bottles first.");
     return show(
       "Compare",
-      `<div class="pair">${selected.map((y) => "<div><h3>" + esc(y.name) + "</h3>" + detail(y) + "</div>").join("")}</div>`,
+      `<div class="pair comparison">${selected.map((y) => "<div><h3>" + esc(y.name) + "</h3>" + detail(y) + "</div>").join("")}</div>`,
     );
   }
   if (a === "random" || a === "blind") {
@@ -897,7 +1262,7 @@ async function act(key) {
   }
 }
 async function task(fn, b) {
-  if (busy) return;
+  if (busy || merging) return;
   busy = true;
   if (b) {
     b.disabled = true;
@@ -912,12 +1277,13 @@ async function task(fn, b) {
     ) {
       close();
       state = {};
+      review = null;
+      references = [];
+      clearFilters();
+      page = "Collection";
       await start();
     } else if (e.status === 409) {
-      if (confirm(e.message + " Discard unsaved edits and reload?")) {
-        close();
-        await load(state.owner);
-      }
+      toast("The collection changed. Sync again to review.");
     } else if ($("[role=alert]")) $("[role=alert]").textContent = e.message;
     else if (modal.open) {
       modal.querySelector(".warning")?.remove();
@@ -959,6 +1325,10 @@ document.onchange = (e) => {
   }
   if (t.name === "vault")
     task(async () => {
+      if (state.pending) {
+        t.value = state.owner;
+        throw Error("Sync your changes first.");
+      }
       await load(t.value);
       page = "Collection";
       clearFilters();
@@ -968,18 +1338,28 @@ document.onchange = (e) => {
     task(async () => {
       const file = t.files[0];
       if (file.size > 15000000) throw Error("Catalog limit is 15 MB.");
-      const rows = catalogRows(JSON.parse(await file.text()));
+      const rows = await parseCatalog(file);
       await set("catalog:" + state.me, rows);
       references = rows;
       render();
       toast("Catalog imported");
     });
-  if (t.id === "restore")
+  if (t.id === "restore" && !review)
     task(() => restore(t.files[0])).finally(() => (t.value = ""));
 };
 window.onhashchange = () => location.reload();
+let refreshing = false;
 async function refresh() {
-  if (busy || document.hidden) return;
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    await refreshNow();
+  } finally {
+    refreshing = false;
+  }
+}
+async function refreshNow() {
+  if (busy || document.hidden || review) return;
   if (guest) {
     try {
       const { rows } = await api("guest", { code: location.hash.slice(7) });
@@ -1006,14 +1386,35 @@ async function refresh() {
     await load(state.owner, true);
   } catch (e) {
     if (e.status === 401 || e.status === 403) location.reload();
-    else if (!offline) {
+    else if (!offline && isNetwork(e)) {
       offline = true;
       render();
-    }
+    } else if (!isNetwork(e)) toast(e.message);
   }
 }
 setInterval(refresh, 30000);
 window.ononline = refresh;
+window.onoffline = () => {
+  if (!guest && state.me) {
+    offline = true;
+    if (!modal.open) render();
+  }
+};
+window.addEventListener("storage", (e) => {
+  if (e.key === "csLogout" && state.me) location.reload();
+  if (
+    e.key === "csPrefs" &&
+    state.me &&
+    prefs.trusted &&
+    JSON.parse(e.newValue || "{}").trusted !== prefs.trusted
+  )
+    location.reload();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refresh();
+});
+// Retire the old, unscoped read-only preview cache.
+del("private-shelf").catch(() => {});
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 start().then(() => {
   if (state.me && location.hash.startsWith("#invite=")) invitePrompt();
