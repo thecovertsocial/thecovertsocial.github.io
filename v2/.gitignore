@@ -1,0 +1,8 @@
+node_modules/
+*.sqlite*
+.env
+coverage/
+public/app.js
+public/app.js.LEGAL.txt
+public/sw.js
+public/*.woff2

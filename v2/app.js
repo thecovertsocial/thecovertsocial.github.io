@@ -1,0 +1,1020 @@
+import {
+  Wine,
+  Library,
+  ChartNoAxesColumn,
+  Settings,
+  Plus,
+  Heart,
+  Search,
+  SlidersHorizontal,
+  LayoutGrid,
+  List,
+  X,
+  Eye,
+  EyeOff,
+  ScanBarcode,
+  Camera,
+  Share2,
+  RefreshCw,
+  Shuffle,
+  ArrowRight,
+  Bookmark,
+  Download,
+  createElement,
+} from "lucide";
+import { get, set, del } from "idb-keyval";
+import qr from "qrcode";
+import writeBook from "write-excel-file/browser";
+import readBook from "read-excel-file/browser";
+import { BrowserMultiFormatReader } from "@zxing/browser";
+import {
+  catalogRows,
+  lookup,
+  suggestions,
+  types,
+  priceKinds,
+  normalize,
+} from "./catalog.js";
+const $ = (s) => document.querySelector(s),
+  app = $("#app"),
+  modal = $("dialog");
+const esc = (x) =>
+  String(x ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+const icon = (i) =>
+  i
+    ? createElement(i, { "aria-hidden": "true", "stroke-width": 1.7 }).outerHTML
+    : "";
+const btn = (a, label, i, cls = "", hide = false) =>
+  `<button type="button" data-act="${esc(a)}" class="${cls}" aria-label="${esc(label)}" title="${esc(label)}">${icon(i)}${hide ? "" : esc(label)}</button>`;
+const field = (k, label, v = "", type = "text", attrs = "") =>
+  `<label>${esc(label)}<input name="${k}" type="${type}" value="${esc(v)}" ${attrs}></label>`;
+const opts = (values, v) =>
+  [...new Set(values)]
+    .map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`)
+    .join("");
+const select = (k, label, vs, v) =>
+  `<label>${label}<select name="${k}">${opts(vs, v)}</select></label>`;
+const submit = (s) =>
+  `<button class="primary" type="submit">${s} ${icon(ArrowRight)}</button>`;
+const money = (n) =>
+  Number(n).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 2,
+  });
+const brand = `<div class="brand"><span>${icon(Wine)}</span>Covert Social</div>`;
+let timer,
+  stream,
+  state = {},
+  page = "Collection",
+  tab = "In stock",
+  query = "",
+  category = "All spirits",
+  order = "Recently added",
+  locationFilter = "",
+  min = "",
+  prefs = JSON.parse(localStorage.csPrefs || "{}"),
+  draft,
+  comp = [],
+  blind,
+  guest = false,
+  offline = false,
+  busy = false;
+const themes = ["System", "Light", "Dark"];
+function theme() {
+  document.documentElement.dataset.mode = prefs.mode || "System";
+  localStorage.csPrefs = JSON.stringify(prefs);
+}
+theme();
+function toast(s) {
+  const t = $("#toast");
+  (modal.open ? modal : document.body).append(t);
+  t.textContent = s;
+  clearTimeout(timer);
+  timer = setTimeout(() => (t.textContent = ""), 2200);
+}
+function close() {
+  document.body.append($("#toast"));
+  stream?.stop();
+  stream = null;
+  modal.close();
+  modal.innerHTML = "";
+}
+modal.oncancel = close;
+function show(title, html) {
+  close();
+  modal.innerHTML = `<header><h2 id="modalTitle">${esc(title)}</h2>${btn("close", "Close", X, "", true)}</header>${html}`;
+  modal.showModal();
+  modal.scrollTop = 0;
+}
+async function api(path, body = {}) {
+  const r = await fetch("/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Vault": "2" },
+    body: JSON.stringify({ ...body, actor: state.me }),
+  });
+  const x = await r.json();
+  if (!r.ok) throw Object.assign(Error(x.error), { status: r.status });
+  return x;
+}
+const cacheKey = "private-shelf";
+async function cache() {
+  if (state.me === state.owner && state.me && prefs.trusted === state.me)
+    await set(cacheKey, { ...state, owners: [], links: [] });
+}
+async function load(owner, auto = false) {
+  const prior = state;
+  const next = await api("load", {
+    owner,
+    knownRevision: auto && prior.owner === owner ? prior.rev : undefined,
+  });
+  if (!next.rows) next.rows = prior.rows;
+  if (auto && (busy || modal.open || prior !== state)) return;
+  if (prior.me && prior.me !== next.me) return location.reload();
+  if (
+    auto &&
+    prior.rev === next.rev &&
+    !offline &&
+    JSON.stringify(prior.links) === JSON.stringify(next.links) &&
+    JSON.stringify(prior.owners) === JSON.stringify(next.owners)
+  )
+    return;
+  if (next.owner !== prior.owner) {
+    comp = [];
+    blind = null;
+    references = (await get("catalog:" + next.me).catch(() => [])) || [];
+  }
+  state = next;
+  offline = false;
+  render();
+  try {
+    await cache();
+  } catch {
+    toast("Offline copy unavailable. Check device storage.");
+  }
+}
+async function start() {
+  if (location.hash.startsWith("#guest=")) {
+    guest = true;
+    try {
+      state = await api("guest", { code: location.hash.slice(7) });
+      render();
+    } catch {
+      app.innerHTML =
+        brand +
+        "<h1>Showcase unavailable</h1><p>Check your connection or ask the owner for a fresh link.</p>";
+    }
+    return;
+  }
+  try {
+    await load();
+  } catch (e) {
+    if (e instanceof TypeError && prefs.trusted) {
+      const copy = await get(cacheKey);
+      if (copy && copy.me === prefs.trusted) {
+        state = copy;
+        offline = true;
+        render();
+        return;
+      }
+    }
+    if (e.status === 401) {
+      await del(cacheKey).catch(() => {});
+      auth("login");
+    } else
+      app.innerHTML =
+        brand +
+        "<h1>Connect to open your vault</h1>" +
+        btn("retry", "Try again", RefreshCw);
+  }
+}
+function auth(action) {
+  const title = {
+      login: "Welcome back",
+      register: "Create account",
+      reset: "Reset password",
+    }[action],
+    login = action === "login";
+  app.innerHTML = `<section class="welcome"><div class="art">${brand}<div><small>THE PRIVATE VAULT</small><h1>A private spirits<br>collection.</h1></div></div><div class="auth"><form id="${action}"><small>COVERT SOCIAL</small><h2>${title}</h2><p>${login ? "Sign in to your collection." : action === "register" ? "Choose a password of at least 12 characters." : "Ask the preview operator for a one-time code. It expires in 15 minutes."}</p>
+ ${field("email", "Email address", "", "email", 'required autocomplete="username" placeholder="you@example.com"')}
+ ${action === "reset" ? field("code", "Recovery code", "", "text", 'required autocomplete="one-time-code"') : ""}
+ <div class="password">${field("password", login ? "Password" : "New password", "", "password", `required minlength="12" maxlength="256" placeholder="12 or more characters" autocomplete="${login ? "current" : "new"}-password"`)}${btn("eye", "Show password", Eye, "", true)}</div>
+ ${login ? btn("reset", "Forgot password?", null, "link") : ""}<div role="alert"></div>${submit(login ? "Sign in" : title)}
+ <div class="switch">${login ? "New here?" : "Already a member?"} ${btn(login ? "register" : "login", login ? "Create account" : "Sign in", null, "link")}</div></form></div></section>`;
+}
+const inStock = (x) => !["Finished", "Wishlist"].includes(x.status);
+const qty = (x) => Number(x.qty ?? 1) || 0;
+const active = () => state.rows.filter(inStock);
+const sum = (a, k) => a.reduce((n, x) => n + (Number(x[k]) || 0) * qty(x), 0);
+const total = (a) => a.reduce((n, x) => n + qty(x), 0);
+const art = (x) =>
+  x.photo
+    ? `<img loading="lazy" src="${esc(x.photo)}" alt="">`
+    : `<div class="bottle">${icon(Wine)}<small>${esc(x.category || "Spirit")}</small></div>`;
+const nav = [
+  ["Collection", Library],
+  ["Wishlist", Bookmark],
+  ["Add bottle", Plus],
+  ["Insights", ChartNoAxesColumn],
+  ["Settings", Settings],
+];
+function render() {
+  const a = active(),
+    mine = state.me === state.owner;
+  const navHTML = guest
+    ? ""
+    : `<nav>${nav.map(([p, i]) => btn(p, p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
+  app.innerHTML = `<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
+ ${offline ? '<p role="status">Offline · Saved copy, read only</p>' : ""}
+ ${!guest && !mine ? `<p>Managing ${esc(state.owner)}</p>` : ""}
+ <section class="content">${
+   page === "Settings"
+     ? settings()
+     : page === "Insights"
+       ? insights(a)
+       : `
+ <div class="hero"><small>${guest ? "GUEST SHOWCASE" : "A private spirits collection."}</small><h1>${guest ? "The collection" : page === "Wishlist" ? "Wishlist" : "My collection"}</h1>
+ ${guest ? state.rows.length + " selections" : page === "Wishlist" ? state.rows.filter((x) => x.status === "Wishlist").length + " on your list" : `<div class="stats"><div><strong>${total(a)}</strong>Bottles</div>${prefs.hideValue ? "" : `<div><strong>${a.some((x) => x.value !== "" && x.value != null) ? money(sum(a, "value")) : "—"}</strong>Est. value</div>`}<div><strong>${new Set(a.map((x) => x.category).filter(Boolean)).size}</strong>Spirits</div></div>`}</div>
+ <div class="toolbar"><label class="search">${icon(Search)}<input aria-label="Search collection" placeholder="Search bottles…" type="search" id="search" value="${esc(query)}"></label>${btn("filter", "Filters", SlidersHorizontal, category !== "All spirits" || min || locationFilter ? "selected" : "", true)}${btn("layout", prefs.list ? "Grid view" : "List view", prefs.list ? LayoutGrid : List, "", true)}${guest ? "" : btn("scan", "Scan", ScanBarcode, "", true)}</div>
+ ${
+   page === "Collection" && !guest
+     ? `<div class="tabs">${[
+         "In stock",
+         "Favorites",
+         "Opened",
+         "Unopened",
+         "Finished",
+         "All",
+         ...state.rows
+           .map((x) => x.status)
+           .filter(
+             (x) =>
+               x && !["Opened", "Unopened", "Finished", "Wishlist"].includes(x),
+           ),
+       ]
+         .filter((x, i, a) => a.indexOf(x) === i)
+         .map((x) =>
+           btn(
+             "tab:" + x,
+             x,
+             x === "Favorites" ? Heart : null,
+             x === tab ? "selected" : "",
+           ),
+         )
+         .join("")}</div>`
+     : ""
+ }
+ <div id="results"></div>`
+ }</section>`;
+  if ($("#results")) {
+    $("#search").oninput = (e) => {
+      query = e.target.value;
+      results();
+    };
+    results();
+  }
+}
+function results() {
+  const rows = state.rows
+    .map((x, i) => ({ ...x, i }))
+    .filter(
+      (x) =>
+        (guest ||
+          (page === "Wishlist"
+            ? x.status === "Wishlist"
+            : tab === "All" ||
+              (tab === "In stock"
+                ? inStock(x)
+                : tab === "Favorites"
+                  ? x.favorite
+                  : x.status === tab))) &&
+        (category === "All spirits" || x.category === category) &&
+        (!min || +x.value >= +min) &&
+        normalize(x.location).includes(normalize(locationFilter)) &&
+        normalize(
+          [
+            x.name,
+            x.brand,
+            x.region,
+            x.type,
+            x.country,
+            x.category,
+            x.barcode,
+            x.distillery,
+            x.edition,
+            x.notes,
+            x.custom,
+          ].join(" "),
+        ).includes(normalize(query)),
+    );
+  rows.sort((a, b) =>
+    order === "Name"
+      ? a.name.localeCompare(b.name)
+      : order === "Most valuable"
+        ? (+b.value || 0) - (+a.value || 0)
+        : order === "Rating"
+          ? (+b.rating || 0) - (+a.rating || 0)
+          : b.i - a.i,
+  );
+  $("#results").innerHTML =
+    `<div class="row"><p>${rows.length} selections · ${esc(order)}</p>${guest ? "" : btn("random", "Surprise me", Shuffle, "link")}</div>` +
+    (rows.length
+      ? `<div class="cards ${prefs.list ? "list" : ""}">${rows.map((x) => `<article><button data-act="view:${x.i}">${art(x)}<span class="info"><small>${esc(x.brand || x.category || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`).join("")}</div>`
+      : `<div class="empty">${icon(Wine)}<h2>${state.rows.length ? "No matches" : "Your shelf awaits"}</h2><p>${state.rows.length ? "Try another search or filter." : guest ? "No bottles on display." : "Start with a label, a barcode or a name."}</p>${guest ? "" : btn(state.rows.length ? "clear" : "Add bottle", state.rows.length ? "Clear filters" : "Add your first bottle", Plus, "primary")}</div>`);
+}
+function insights(a) {
+  const paired = a.filter(
+    (x) =>
+      x.price !== "" && x.price != null && x.value !== "" && x.value != null,
+  );
+  return `<h1>Insights</h1><div class="panels">${[
+    ["Recorded cost", money(sum(a, "price"))],
+    ["Estimated value", money(sum(a, "value"))],
+    [
+      "Change · " + total(paired) + " priced bottles",
+      paired.length ? money(sum(paired, "value") - sum(paired, "price")) : "—",
+    ],
+    ["Opened", total(a.filter((x) => x.status === "Opened"))],
+  ]
+    .map(([l, v]) => `<section><small>${l}</small><h2>${v}</h2></section>`)
+    .join(
+      "",
+    )}</div><p>In stock only. Missing amounts are excluded. Change compares bottles with both prices.</p><h2>By spirit</h2>${[
+    ...new Set(a.map((x) => x.category)),
+  ]
+    .map((c) => {
+      const n = total(a.filter((x) => x.category === c));
+      return `<div class="row">${esc(c || "Other")}<meter min="0" max="${total(a) || 1}" value="${n}"></meter>${n}</div>`;
+    })
+    .join(
+      "",
+    )}<h2>Tasting room</h2><div class="actions">${btn("blind", "Blind tasting", Shuffle)}${btn("random", "Random bottle", Wine)}${btn("compare", "Compare (" + comp.length + ")", Library)}</div>`;
+}
+const labels = {
+  name: "Product name",
+  brand: "Brand",
+  category: "Spirit category",
+  type: "Spirit type",
+  edition: "Edition / batch",
+  age: "Age statement (years)",
+  year: "Release year",
+  proof: "Proof",
+  abv: "Alcohol content (%)",
+  size: "Bottle size (mL)",
+  qty: "Quantity",
+  distillery: "Distillery",
+  country: "Country",
+  region: "State / region",
+  status: "Bottle status",
+  price: "Purchase price ($)",
+  value: "Estimated value ($)",
+  date: "Purchase date",
+  location: "Storage location",
+  rating: "Personal rating",
+  notes: "Personal notes",
+  favorite: "Favorite",
+  barcode: "Barcode",
+  source: "Catalog source",
+  tasting: "Tasting notes",
+  custom: "Custom fields",
+  valueSource: "Valuation source",
+  confidence: "Confidence",
+};
+const statuses = ["Unopened", "Opened", "Finished", "Wishlist"];
+const input = (k) =>
+  field(
+    k,
+    labels[k],
+    draft[k],
+    ["age", "year", "proof", "abv", "size", "qty", "price", "value"].includes(k)
+      ? "number"
+      : k === "date"
+        ? "date"
+        : "text",
+    {
+      brand: 'required maxlength="180"',
+      name: 'required maxlength="180"',
+      status: 'required list="statuses"',
+      category: 'list="types"',
+      barcode: 'inputmode="numeric"',
+      abv: 'min="0" max="100" step="any"',
+      qty: 'min="0" max="99999" required',
+      price: 'min="0" step=".01"',
+      value: 'min="0" step=".01"',
+    }[k] || 'min="0" step="any"',
+  );
+const fields = (keys) => keys.split(" ").map(input).join("");
+let matches = [],
+  references = [];
+function edit(x) {
+  draft = x || {
+    id: crypto.randomUUID(),
+    qty: 1,
+    status: page === "Wishlist" ? "Wishlist" : "Unopened",
+  };
+  show(
+    x && state.rows.some((r) => r.id === x.id) ? "Edit bottle" : "Add bottle",
+    `<form id="editor">
+ <div class="actions">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
+ <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Lookup sends only your barcode to Open Food Facts. Check all suggestions before saving.</p>
+ ${input("name")}<div id="matches"></div>
+ <div class="pair">${fields("brand category status qty")}</div>
+ <datalist id="types">${opts(types)}</datalist><datalist id="statuses">${opts([...statuses, ...state.rows.map((x) => x.status)])}</datalist>
+ <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${input("source")}</details>
+ <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${select("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
+ <details><summary>Tasting & organization</summary>${select("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
+ <footer>${submit("Save bottle")}</footer></form>`,
+  );
+  preview();
+  $("#editor").elements.namedItem("name").oninput = (e) =>
+    suggest(e.target.value);
+  $("#editor").elements.barcode.oninput = (e) => suggest(e.target.value);
+  for (const id of ["camera", "photo"])
+    $("#" + id).onchange = async (e) => {
+      try {
+        const image = await createImageBitmap(e.target.files[0]),
+          scale = Math.min(1, 1100 / Math.max(image.width, image.height)),
+          c = document.createElement("canvas");
+        c.width = image.width * scale;
+        c.height = image.height * scale;
+        c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
+        image.close();
+        draft = { ...draft, photo: c.toDataURL("image/jpeg", 0.79) };
+        preview();
+        try {
+          const code = (
+            await new BrowserMultiFormatReader().decodeFromCanvas(c)
+          ).getText();
+          $("#editor").elements.barcode.value = code;
+          suggest(code);
+        } catch {
+          toast("Photo added. Read label or enter details manually.");
+        }
+      } catch {
+        toast("Choose a supported photo.");
+      }
+    };
+}
+function preview() {
+  $("#preview").innerHTML = draft.photo
+    ? `<div class="row">${art(draft)}${btn("ocr", "Read label")}${btn("removePhoto", "Remove", X, "", true)}</div>`
+    : "";
+}
+function suggest(q, external) {
+  matches = external
+    ? [external]
+    : suggestions([...references, ...state.rows], q);
+  $("#matches").innerHTML = matches.length
+    ? `<p>${external ? "Catalog suggestion" : "Local matches"} · tap to fill</p>${matches.map((x, i) => btn("pick:" + i, x.name + " · " + (x.brand || x.category || "") + (x.source ? " · " + x.source : ""), Plus)).join("")}`
+    : "";
+}
+async function scan() {
+  if (!navigator.mediaDevices?.getUserMedia)
+    return toast("Camera unavailable. Upload a photo or enter the code.");
+  const el = $("#preview");
+  el.innerHTML =
+    "<video muted playsinline></video>" + btn("stop", "Stop scanning");
+  try {
+    const controls = await new BrowserMultiFormatReader().decodeFromConstraints(
+      { video: { facingMode: { ideal: "environment" } } },
+      $("video"),
+      (result, err, ctl) => {
+        if (result) {
+          ctl.stop();
+          if (!el.isConnected) return;
+          const code = result.getText();
+          $("#editor").elements.barcode.value = code;
+          preview();
+          suggest(code);
+          toast("Barcode captured. Tap Look up code for catalog results.");
+        }
+      },
+    );
+    if (!el.isConnected || !el.querySelector("video")) controls.stop();
+    else stream = controls;
+  } catch {
+    if (el.isConnected) preview();
+    toast("Allow camera access or upload a photo.");
+  }
+}
+function history(x) {
+  const a = [...(x.history || [])].sort((a, b) =>
+    String(a.date).localeCompare(String(b.date)),
+  );
+  if (!a.length) return "";
+  const max = Math.max(1, ...a.map((h) => h.amount));
+  return (
+    "<h3>Price history · USD</h3>" +
+    a
+      .map(
+        (h) =>
+          `<p>${esc(h.date)} · ${esc(h.kind)} · ${esc(h.source)}<br><meter min="0" max="${max}" value="${h.amount}"></meter> ${money(h.amount)}</p>`,
+      )
+      .join("")
+  );
+}
+const detail = (x) =>
+  `<div class="detail">${art(x)}<dl>${Object.entries(labels)
+    .filter(
+      ([k]) => x[k] !== "" && x[k] != null && k !== "name" && k !== "favorite",
+    )
+    .map(([k, l]) => `<dt>${l}</dt><dd>${esc(x[k])}</dd>`)
+    .join("")}</dl>${history(x)}</div>`;
+function view(i) {
+  const x = state.rows[i];
+  show(
+    x.name,
+    `${guest ? "" : `<div class="actions">${btn("edit:" + i, "Edit", null, "primary")}${btn("increase:" + i, inStock(x) ? "+1" : x.status === "Wishlist" ? "Acquire" : "Restock")}${inStock(x) ? btn("decrease:" + i, "−1") : ""}${btn("toggle:" + i, comp.includes(x.id) ? "Unpin" : "Compare")}</div>`}${detail(x)}${guest ? "" : btn("delete:" + i, "Delete bottle", X, "danger")}`,
+  );
+}
+function settings() {
+  const mine = state.owner === state.me;
+  return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.me)}</p>${btn("logout", "Sign out")}${select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
+ ${btn("values", prefs.hideValue ? "Show card values" : "Hide card values")}</section>
+ <section><h2>Local catalog</h2><p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use a JSON array with name, brand and source for each product. Import replaces this device’s catalog.</p></section>
+ <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel contains bottle fields only.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
+ ${mine ? `<p>On a private device, keep an unencrypted, read-only copy in this browser until sign-out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
+ <section><h2>Shared collections</h2><form id="join">${field("code", "Manager invitation code", "", "text", "required")}${submit("Join collection")}</form>
+ ${mine ? `<p>Managers can read, export and edit the entire collection. Single-use invitations expire in 24 hours.</p>${btn("invite", "Invite manager", Plus)}` : ""}</section>
+ ${mine ? `<section><h2>Guest showcase</h2><p>Anyone with the link can view bottle details for 30 days. Choose extra fields to share. Photos may reveal private details.</p><form id="guest">${["photo", "price", "value", "notes", "qty", "finished"].map((k) => `<label class="check"><input type="checkbox" name="${k}">${labels[k] || k}</label>`).join("")}${submit("Create guest link")}</form></section><section><h2>Access</h2>${state.links.map((x) => `<div class="row">${esc(x.member || x.kind + " · " + x.id.slice(0, 6))}${btn("revoke:" + x.id, "Revoke")}</div>`).join("") || "<p>No active sharing.</p>"}</section>` : ""}</div>`;
+}
+async function save(rows) {
+  if (offline) throw Error("Reconnect before editing.");
+  const result = await api("save", {
+    owner: state.owner,
+    rev: state.rev,
+    rows,
+  });
+  state = { ...state, rows, rev: result.rev };
+  close();
+  render();
+  toast("Collection saved");
+  try {
+    await cache();
+  } catch {
+    toast("Saved online. Offline copy could not be updated.");
+  }
+}
+const replace = (i, x) => save(state.rows.map((r, j) => (i === j ? x : r)));
+async function link(kind, options) {
+  const { code } = await api("link", { kind, options });
+  const url = location.origin + "/#" + kind + "=" + code;
+  await load();
+  show(
+    kind === "guest" ? "Guest link" : "Manager invitation",
+    `<img class="qr" alt="Sharing QR code" src="${await qr.toDataURL(url)}"><p>Save this now. The code is shown only once.</p><textarea readonly aria-label="Sharing link">${url}</textarea>${btn("copy", "Copy link", Share2)}<p>Code · ${code}</p>`,
+  );
+}
+async function formSubmit(id, v) {
+  if (["login", "register", "reset"].includes(id)) {
+    await api(id, v);
+    await del(cacheKey);
+    await load();
+    toast("Signed in");
+    if (location.hash.startsWith("#invite=")) invitePrompt();
+  } else if (id === "editor") {
+    const { kind, amount, origin, when, ...values } = v;
+    const x = {
+      ...draft,
+      ...values,
+      brand: v.brand.trim(),
+      name: v.name.trim(),
+      status: v.status.trim(),
+      history: [...(draft.history || [])],
+    };
+    if (!x.name || !x.brand.trim() || !x.status)
+      throw Error("Name, brand and status are required.");
+    if (x.status === "Finished") x.qty = "0";
+    else if (+x.qty === 0) x.qty = "1";
+    if (amount !== "") {
+      if (!origin.trim() || !when)
+        throw Error("Add a price source and observation date.");
+      x.history.push({ kind, amount: +amount, source: origin, date: when });
+    }
+    if (
+      x.value !== "" &&
+      (String(draft.value) !== x.value || draft.valueSource !== x.valueSource)
+    )
+      x.history.push({
+        kind: "Personal estimate",
+        amount: +x.value,
+        source: x.valueSource || "Manual",
+        date: new Date().toISOString().slice(0, 10),
+      });
+    const i = state.rows.findIndex((y) => x.id === y.id);
+    if (
+      i < 0 &&
+      state.rows.some(
+        (y) =>
+          (x.barcode && y.barcode === x.barcode) ||
+          normalize(y.name) === normalize(x.name),
+      ) &&
+      !confirm("Possible duplicate. Save another entry?")
+    )
+      return;
+    if (i < 0) {
+      clearFilters();
+      page = x.status === "Wishlist" ? "Wishlist" : "Collection";
+      if (x.status === "Finished") tab = "Finished";
+      await save([...state.rows, x]);
+    } else await replace(i, x);
+  } else if (id === "filterForm") {
+    category = v.category;
+    order = v.order;
+    locationFilter = v.location || "";
+    min = v.min || "";
+    close();
+    render();
+  } else if (id === "guest")
+    await link(
+      "guest",
+      Object.fromEntries(Object.keys(v).map((k) => [k, true])),
+    );
+  else if (id === "join") {
+    const { owner } = await api("join", {
+      code: v.code.trim().split("=").pop(),
+    });
+    close();
+    historyClear();
+    await load(owner);
+    toast("Collection joined");
+  }
+}
+function historyClear() {
+  window.history.replaceState(null, "", "/");
+}
+function invitePrompt() {
+  show(
+    "Join shared collection",
+    `<form id="join">${field("code", "Invitation code", location.hash.slice(8))}${submit("Accept invitation")}</form>`,
+  );
+}
+function clearFilters() {
+  query = locationFilter = min = "";
+  tab = "In stock";
+  category = "All spirits";
+  order = "Recently added";
+}
+function backup() {
+  const a = document.createElement("a");
+  a.download = "covert-" + new Date().toISOString().slice(0, 10) + ".json";
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify(state.rows)], { type: "application/json" }),
+  );
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function restore(file) {
+  if (!file) return;
+  if (file.size > 31000000) throw Error("File too large for this preview.");
+  const excel = /\.xlsx$/i.test(file.name);
+  let rows = [];
+  if (excel) {
+    for (const { data } of await readBook(file)) {
+      const [header, ...records] = data;
+      if (!header) continue;
+      for (const row of records) {
+        const x = Object.fromEntries(
+          Object.entries(labels).map(([k, v]) => [
+            k,
+            String(row[header.indexOf(v)] ?? ""),
+          ]),
+        );
+        if (
+          row.some((v) => v != null && String(v).trim()) &&
+          (!x.name.trim() || !x.brand.trim())
+        )
+          throw Error("A populated row is missing its brand or product name.");
+        if (x.name.trim())
+          rows.push({
+            ...x,
+            id: crypto.randomUUID(),
+            favorite: /^(true|yes|1)$/i.test(x.favorite),
+            qty: x.qty || "1",
+            status: x.status || "Unopened",
+          });
+      }
+    }
+    if (!rows.length) throw Error("Use an exported Excel template.");
+  } else rows = JSON.parse(await file.text());
+  if (!Array.isArray(rows)) throw Error("Expected a JSON collection array.");
+  if (
+    confirm(
+      (excel ? "Append " : "Replace this entire collection with ") +
+        rows.length +
+        " records? Back up current data first.",
+    )
+  )
+    await save(excel ? [...state.rows, ...rows] : rows);
+}
+async function act(key) {
+  const [a, ...args] = key.split(":"),
+    id = args.join(":"),
+    i = Number(id),
+    x = state.rows?.[i];
+  if (a === "close") return close();
+  if (a === "retry") return location.reload();
+  if (a === "eye") {
+    const p = $("[name=password]");
+    p.type = p.type === "password" ? "text" : "password";
+    $("[data-act=eye]").outerHTML = btn(
+      "eye",
+      p.type === "text" ? "Hide password" : "Show password",
+      p.type === "text" ? EyeOff : Eye,
+      "",
+      true,
+    );
+    return;
+  }
+  if (["register", "login", "reset"].includes(a)) return auth(a);
+  if (a === "refresh") {
+    await load(state.owner);
+    return toast("Up to date");
+  }
+  if (a === "logout") {
+    await del(cacheKey);
+    await api("logout");
+    delete prefs.trusted;
+    theme();
+    historyClear();
+    location.reload();
+    return;
+  }
+  if (a === "trust") {
+    if (prefs.trusted === state.me) {
+      await del(cacheKey);
+      delete prefs.trusted;
+    } else {
+      prefs.trusted = state.me;
+      await cache();
+    }
+    theme();
+    return render();
+  }
+  if (a === "layout" || a === "values") {
+    const k = a === "layout" ? "list" : "hideValue";
+    prefs[k] = !prefs[k];
+    theme();
+    return render();
+  }
+  if (a === "filter")
+    return show(
+      "Filters",
+      `<form id="filterForm">${select("category", "Spirit", ["All spirits", ...state.rows.map((x) => x.category).filter(Boolean)], category)}${select("order", "Sort by", guest ? ["Name"] : ["Recently added", "Name", "Most valuable", "Rating"], order)}${guest ? "" : field("location", "Storage location", locationFilter) + field("min", "Minimum estimate ($)", min, "number")}${submit("Apply filters")}</form>`,
+    );
+  if (a === "clear") {
+    clearFilters();
+    page = "Collection";
+    return render();
+  }
+  if (a === "tab") {
+    tab = id;
+    return render();
+  }
+  if (a === "view") return view(i);
+  if (guest) return;
+  if (a === "Add bottle" || a === "edit" || a === "scan") {
+    if (offline) throw Error("Offline copy is read only.");
+    edit(a === "edit" ? x : null);
+    if (a === "scan") await scan();
+    return;
+  }
+  if (nav.some((n) => n[0] === a)) {
+    page = a;
+    clearFilters();
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (a === "camera") {
+    stream?.stop();
+    return scan();
+  }
+  if (a === "stop") {
+    stream?.stop();
+    return preview();
+  }
+  if (a === "removePhoto") {
+    draft = { ...draft, photo: "" };
+    return preview();
+  }
+  if (a === "lookup") {
+    const el = $("#editor"),
+      code = el.elements.barcode.value.trim();
+    suggest(code);
+    const item = await lookup(code);
+    if (el.isConnected) suggest(code, item);
+    return;
+  }
+  if (a === "pick") {
+    const el = $("#editor"),
+      item = matches[i];
+    for (const k of Object.keys(item))
+      if (el.elements.namedItem(k) && item[k])
+        el.elements.namedItem(k).value = item[k];
+    draft = { ...draft, photo: draft.photo || item.photo || "" };
+    preview();
+    $("#matches").innerHTML = "";
+    return toast("Review suggested details before saving.");
+  }
+  if (a === "ocr") {
+    const { text } = await api("ocr", { photo: draft.photo });
+    if (!text) throw Error("No label detected or OCR unavailable.");
+    suggest(text);
+    $("#matches").insertAdjacentHTML("beforeend", "<p>" + esc(text) + "</p>");
+    return;
+  }
+  if (a === "fav") return replace(i, { ...x, favorite: !x.favorite });
+  if (a === "increase" || a === "decrease") {
+    const n = inStock(x)
+      ? Math.max(0, qty(x) + (a === "increase" ? 1 : -1))
+      : 1;
+    return replace(i, {
+      ...x,
+      qty: String(n),
+      status: !n ? "Finished" : inStock(x) ? x.status : "Unopened",
+    });
+  }
+  if (a === "delete" && confirm("Delete this record from all synced devices?"))
+    return save(state.rows.filter((r) => r !== x));
+  if (a === "toggle") {
+    comp = comp.includes(x.id)
+      ? comp.filter((k) => k !== x.id)
+      : [...comp, x.id].slice(-2);
+    close();
+    return toast("Compare your last two pins in Insights.");
+  }
+  if (a === "compare") {
+    const selected = state.rows.filter((r) => comp.includes(r.id));
+    if (selected.length !== 2)
+      return toast("Select Compare on two bottles first.");
+    return show(
+      "Compare",
+      `<div class="pair">${selected.map((y) => "<div><h3>" + esc(y.name) + "</h3>" + detail(y) + "</div>").join("")}</div>`,
+    );
+  }
+  if (a === "random" || a === "blind") {
+    const pool = active();
+    if (!pool.length) return toast("Add an in-stock bottle first.");
+    blind = pool[Math.floor(Math.random() * pool.length)];
+    if (a === "random") return view(state.rows.indexOf(blind));
+    return show(
+      "Blind tasting",
+      "<p>Hand the screen to your pourer. They can check the bottle, then hide it before returning the device.</p><details><summary>Reveal bottle</summary><h2>" +
+        esc(blind.name) +
+        "</h2></details>",
+    );
+  }
+  if (a === "forgetCatalog") {
+    await del("catalog:" + state.me);
+    references = [];
+    return render();
+  }
+  if (a === "backup") return backup();
+  if (a === "excel")
+    return writeBook([
+      Object.values(labels),
+      ...state.rows.map((r) =>
+        Object.keys(labels).map((k) =>
+          k === "favorite" ? (r[k] ? "Yes" : "No") : String(r[k] ?? ""),
+        ),
+      ),
+    ]).toFile("Covert Social.xlsx");
+  if (a === "invite") return link("invite");
+  if (a === "copy") {
+    await navigator.clipboard.writeText($("dialog textarea").value);
+    return toast("Link copied");
+  }
+  if (a === "revoke") {
+    await api("revoke", { id });
+    await load();
+    return toast("Access revoked");
+  }
+}
+async function task(fn, b) {
+  if (busy) return;
+  busy = true;
+  if (b) {
+    b.disabled = true;
+    b.setAttribute("aria-busy", "true");
+  }
+  try {
+    await fn();
+  } catch (e) {
+    if (
+      e.status === 401 ||
+      (e.status === 403 && state.me && state.me !== state.owner)
+    ) {
+      close();
+      state = {};
+      await start();
+    } else if (e.status === 409) {
+      if (confirm(e.message + " Discard unsaved edits and reload?")) {
+        close();
+        await load(state.owner);
+      }
+    } else if ($("[role=alert]")) $("[role=alert]").textContent = e.message;
+    else if (modal.open) {
+      modal.querySelector(".warning")?.remove();
+      modal
+        .querySelector("header")
+        .insertAdjacentHTML(
+          "afterend",
+          '<p role="status" class="warning">' + esc(e.message) + "</p>",
+        );
+      modal.scrollTop = 0;
+    } else toast(e.message);
+  } finally {
+    busy = false;
+    if (b) {
+      b.disabled = false;
+      b.removeAttribute("aria-busy");
+    }
+  }
+}
+document.onclick = (e) => {
+  const b = e.target.closest("[data-act]");
+  if (b) {
+    navigator.vibrate?.(8);
+    task(() => act(b.dataset.act), b);
+  }
+};
+document.onsubmit = (e) => {
+  e.preventDefault();
+  task(
+    () => formSubmit(e.target.id, Object.fromEntries(new FormData(e.target))),
+    e.submitter,
+  );
+};
+document.onchange = (e) => {
+  const t = e.target;
+  if (t.name === "mode") {
+    prefs.mode = t.value;
+    theme();
+  }
+  if (t.name === "vault")
+    task(async () => {
+      await load(t.value);
+      page = "Collection";
+      clearFilters();
+      render();
+    });
+  if (t.id === "catalog" && t.files.length)
+    task(async () => {
+      const file = t.files[0];
+      if (file.size > 15000000) throw Error("Catalog limit is 15 MB.");
+      const rows = catalogRows(JSON.parse(await file.text()));
+      await set("catalog:" + state.me, rows);
+      references = rows;
+      render();
+      toast("Catalog imported");
+    });
+  if (t.id === "restore")
+    task(() => restore(t.files[0])).finally(() => (t.value = ""));
+};
+window.onhashchange = () => location.reload();
+async function refresh() {
+  if (busy || document.hidden) return;
+  if (guest) {
+    try {
+      const { rows } = await api("guest", { code: location.hash.slice(7) });
+      if (JSON.stringify(rows) !== JSON.stringify(state.rows)) {
+        close();
+        state = { rows };
+        render();
+      }
+    } catch {
+      close();
+      state = {};
+      app.innerHTML = "<h1>Showcase unavailable</h1>";
+    }
+    return;
+  }
+  if (
+    !state.me ||
+    (modal.open && state.me === state.owner) ||
+    (page === "Settings" &&
+      document.activeElement?.matches("input,select,textarea"))
+  )
+    return;
+  try {
+    await load(state.owner, true);
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) location.reload();
+    else if (!offline) {
+      offline = true;
+      render();
+    }
+  }
+}
+setInterval(refresh, 30000);
+window.ononline = refresh;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+start().then(() => {
+  if (state.me && location.hash.startsWith("#invite=")) invitePrompt();
+});

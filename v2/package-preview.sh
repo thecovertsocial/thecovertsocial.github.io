@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+npm run build
+out=$(mktemp -d)
+mkdir "$out/preview" "$out/preview/licenses"
+cp -r public package.json server.js validation.js projection.js PROGRESS.md "$out/preview/"
+for license in node_modules/*/LICENSE* node_modules/@*/*/LICENSE*; do
+  if test -f "$license"; then
+    name=$(echo "$license" | tr / -)
+    cp "$license" "$out/preview/licenses/$name"
+  fi
+done
+tar -C "$out" -czf "$out/covert-social-v2.tar.gz" preview
+echo "$out/covert-social-v2.tar.gz"

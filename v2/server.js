@@ -1,0 +1,352 @@
+import { validInventory } from "./validation.js";
+import { homedir } from "node:os";
+import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import { readFileSync, existsSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { project } from "./projection.js";
+process.umask(0o077);
+const db = new DatabaseSync(
+  process.env.DB_FILE ||
+    (existsSync("/workspace/scratch") ? "/workspace/scratch" : homedir()) +
+      "/.covert-preview.sqlite",
+);
+db.exec(`PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY,salt TEXT,hash BLOB);
+CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,email TEXT,expires INT);
+CREATE TABLE IF NOT EXISTS vault(owner TEXT PRIMARY KEY,rev INT,data TEXT);
+CREATE TABLE IF NOT EXISTS shares(key TEXT PRIMARY KEY,owner TEXT,kind TEXT,member TEXT,expires INT,options TEXT);`);
+const run = (sql, ...p) => db.prepare(sql).run(...p),
+  one = (sql, ...p) => db.prepare(sql).get(...p),
+  all = (sql, ...p) => db.prepare(sql).all(...p);
+const token = () => randomBytes(24).toString("hex"),
+  digest = (x) => createHash("sha256").update(x).digest("hex");
+const derive = (pw, salt) =>
+  promisify(scrypt)(pw, salt, 64, { N: 32768, maxmem: 67108864 });
+const now = Date.now,
+  day = 86400000;
+if (process.argv[2] === "reset") {
+  const email = process.argv[3]?.toLowerCase();
+  if (!one("SELECT email FROM users WHERE email=?", email))
+    throw Error("Unknown account");
+  const key = token();
+  run("DELETE FROM shares WHERE owner=? AND kind='reset'", email);
+  run(
+    "INSERT INTO shares VALUES(?,?,'reset',NULL,?,NULL)",
+    digest(key),
+    email,
+    now() + 900000,
+  );
+  console.log("Private single-use recovery code (15 minutes)", key);
+  process.exit();
+}
+const limits = new Map();
+setInterval(() => {
+  for (const [key, entry] of limits)
+    if (entry.until < now()) limits.delete(key);
+}, 60000).unref();
+function check(ok, message = "Access denied", status = 403) {
+  if (!ok) throw { status, message };
+}
+function limit(id, max) {
+  const item = limits.get(id);
+  if (!item || item.until < now())
+    limits.set(id, { n: 1, until: now() + 60000 });
+  else check(++item.n <= max, "Please wait a minute and retry.", 429);
+}
+function transaction(fn) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const out = fn();
+    db.exec("COMMIT");
+    return out;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+const assets = {
+  html: "text/html",
+  js: "text/javascript",
+  css: "text/css",
+  webp: "image/webp",
+  png: "image/png",
+  woff2: "font/woff2",
+  webmanifest: "application/manifest+json",
+};
+const origin = process.env.ORIGIN;
+if (
+  process.env.HOST &&
+  !["127.0.0.1", "localhost"].includes(process.env.HOST) &&
+  !origin?.startsWith("https://")
+)
+  throw Error("External preview requires HTTPS ORIGIN");
+createServer(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' https://world.openfoodfacts.org https://images.openfoodfacts.org; style-src 'self' 'unsafe-inline'",
+  );
+  const reply = (data) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(data));
+  };
+  try {
+    const path = req.url === "/" ? "index.html" : req.url.slice(1);
+    if (req.method === "GET") {
+      const type = assets[path.split(".").pop()];
+      check(
+        /^[\w.-]+$/.test(path) && type && existsSync("public/" + path),
+        "Not found",
+        404,
+      );
+      res.setHeader("Content-Type", type);
+      return res.end(readFileSync("public/" + path));
+    }
+    check(
+      req.method === "POST" &&
+        req.headers["content-type"] === "application/json" &&
+        req.headers["x-vault"] === "2" &&
+        (!req.headers.origin ||
+          req.headers.origin === (origin || "http://" + req.headers.host)),
+    );
+    const chunks = [];
+    let len = 0;
+    for await (const c of req) {
+      len += c.length;
+      check(len <= 32000000, "Collection exceeds 32 MB preview limit", 413);
+      chunks.push(c);
+    }
+    const b = JSON.parse(Buffer.concat(chunks)),
+      email = String(b.email || "")
+        .trim()
+        .toLowerCase(),
+      pw = String(b.password || "");
+    const sid = digest(
+      req.headers.cookie?.match(/(?:^|; )cs2=([a-f0-9]{48})/)?.[1] || "",
+    );
+    const cookie = (id, seconds) =>
+      res.setHeader(
+        "Set-Cookie",
+        "cs2=" +
+          id +
+          "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
+          seconds +
+          (origin?.startsWith("https:") ? "; Secure" : ""),
+      );
+    if (["register", "login", "reset"].includes(path)) {
+      limit(req.socket.remoteAddress, 30);
+      limit("user:" + email, 10);
+      check(
+        /^\S+@\S+\.\S+$/.test(email) &&
+          email.length <= 254 &&
+          pw.length >= 12 &&
+          pw.length <= 256,
+        "Enter a valid email and 12–256 character password.",
+        400,
+      );
+      const user = one("SELECT * FROM users WHERE email=?", email);
+      const salt = path === "login" && user ? user.salt : token(),
+        hash = await derive(pw, salt);
+      transaction(() => {
+        if (path === "register") {
+          check(
+            run("INSERT OR IGNORE INTO users VALUES(?,?,?)", email, salt, hash)
+              .changes,
+            "Unable to register. Try signing in.",
+            400,
+          );
+          run("INSERT INTO vault VALUES(?,0,'[]')", email);
+        } else if (path === "reset") {
+          check(
+            run(
+              "DELETE FROM shares WHERE owner=? AND key=? AND kind='reset' AND expires>?",
+              email,
+              digest(String(b.code)),
+              now(),
+            ).changes,
+            "Invalid or expired recovery code",
+          );
+          run(
+            "UPDATE users SET salt=?,hash=? WHERE email=?",
+            salt,
+            hash,
+            email,
+          );
+          run("DELETE FROM sessions WHERE email=?", email);
+        } else
+          check(
+            user &&
+              timingSafeEqual(hash, user.hash) &&
+              one("SELECT salt FROM users WHERE email=?", email).salt === salt,
+            "Email or password incorrect.",
+          );
+        const id = token();
+        run("DELETE FROM sessions WHERE expires<=? OR key=?", now(), sid);
+        run(
+          "INSERT INTO sessions VALUES(?,?,?)",
+          digest(id),
+          email,
+          now() + 30 * day,
+        );
+        cookie(id, 2592000);
+      });
+      return reply({ email });
+    }
+    if (path === "guest") {
+      const link = one(
+        "SELECT * FROM shares WHERE kind='guest' AND key=? AND expires>?",
+        digest(String(b.code)),
+        now(),
+      );
+      check(link, "This showcase is no longer available.");
+      return reply({
+        rows: project(
+          JSON.parse(
+            one("SELECT data FROM vault WHERE owner=?", link.owner).data,
+          ),
+          JSON.parse(link.options),
+        ),
+      });
+    }
+    const me = one(
+      "SELECT email FROM sessions WHERE key=? AND expires>?",
+      sid,
+      now(),
+    )?.email;
+    check(me, "Sign in again.", 401);
+    if (path === "logout") {
+      run("DELETE FROM sessions WHERE key=?", sid);
+      cookie("", 0);
+      return reply({});
+    }
+    if (b.actor)
+      check(b.actor === me, "Account changed. Reload this page.", 401);
+    if (path === "ocr") {
+      limit("ocr:" + me, 5);
+      check(
+        /^data:image\/jpeg;base64,/.test(b.photo) && b.photo.length < 3000000,
+      );
+      const child = execFile(
+        "tesseract",
+        ["stdin", "stdout", "--psm", "6"],
+        { timeout: 12000 },
+        (err, out) => reply({ text: err ? "" : out.slice(0, 600) }),
+      );
+      child.stdin.on("error", () => {});
+      child.stdin.end(Buffer.from(b.photo.split(",")[1], "base64"));
+      return;
+    }
+    if (path === "join") {
+      check(
+        !one(
+          "SELECT 1 FROM shares AS a JOIN shares AS b ON a.owner=b.owner WHERE a.kind='manager' AND a.member=? AND b.key=?",
+          me,
+          digest(String(b.code)),
+        ),
+        "You already manage this collection.",
+      );
+      check(
+        run(
+          "UPDATE shares SET member=?,kind='manager',expires=? WHERE kind='invite' AND owner<>? AND key=? AND expires>?",
+          me,
+          Number.MAX_SAFE_INTEGER,
+          me,
+          digest(String(b.code)),
+          now(),
+        ).changes,
+        "Invalid or expired invitation",
+      );
+      return reply({
+        owner: one("SELECT owner FROM shares WHERE key=?", digest(b.code))
+          .owner,
+      });
+    }
+    const owner = b.owner || me;
+    check(
+      me === owner ||
+        one(
+          "SELECT 1 FROM shares WHERE owner=? AND member=? AND kind='manager'",
+          owner,
+          me,
+        ),
+    );
+    if (path === "load") {
+      const { rev } = one("SELECT rev FROM vault WHERE owner=?", owner);
+      return reply({
+        me,
+        owner,
+        rev,
+        rows:
+          b.knownRevision === rev
+            ? undefined
+            : JSON.parse(
+                one("SELECT data FROM vault WHERE owner=?", owner).data,
+              ),
+        owners: all(
+          "SELECT DISTINCT owner FROM shares WHERE member=? AND kind='manager'",
+          me,
+        ).map((x) => x.owner),
+        links:
+          me === owner
+            ? all(
+                "SELECT substr(key,1,24) AS id,kind,member,expires FROM shares WHERE owner=? AND expires>? AND kind!='reset'",
+                me,
+                now(),
+              )
+            : [],
+      });
+    }
+    if (path === "save") {
+      const a = b.rows;
+      check(
+        Number.isSafeInteger(b.rev) &&
+          validInventory(a) &&
+          Buffer.byteLength(JSON.stringify(a)) <= 31000000,
+        "Check name, brand, quantity, amounts, IDs, photos and the 31 MB limit.",
+        400,
+      );
+      check(
+        run(
+          "UPDATE vault SET data=?, rev=rev+1 WHERE owner=? AND rev=?",
+          JSON.stringify(a),
+          owner,
+          b.rev,
+        ).changes,
+        "Collection changed on another device. Reload before retrying.",
+        409,
+      );
+      return reply({ rev: b.rev + 1 });
+    }
+    check(owner === me);
+    if (path === "link") {
+      check(["guest", "invite"].includes(b.kind));
+      const code = token();
+      run(
+        "INSERT INTO shares VALUES(?,?,?,NULL,?,?)",
+        digest(code),
+        me,
+        b.kind,
+        now() + day * (b.kind === "guest" ? 30 : 1),
+        JSON.stringify(b.options || {}),
+      );
+      return reply({ code });
+    }
+    if (path === "revoke") {
+      run(
+        "DELETE FROM shares WHERE owner=? AND substr(key,1,24)=? AND kind!='reset'",
+        me,
+        b.id,
+      );
+      return reply({});
+    }
+    check(false, "Unknown request", 404);
+  } catch (e) {
+    res.statusCode = e.status || 400;
+    reply({ error: e.status ? e.message : "Unable to process request." });
+  }
+}).listen(Number(process.env.PORT || 4173), process.env.HOST || "127.0.0.1");
