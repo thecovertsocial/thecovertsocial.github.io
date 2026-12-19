@@ -1273,6 +1273,7 @@ async function act(key) {
 async function task(fn, b) {
   if (busy || merging) return;
   busy = true;
+  app.setAttribute("aria-busy", "true");
   if (b) {
     b.disabled = true;
     b.setAttribute("aria-busy", "true");
@@ -1306,6 +1307,7 @@ async function task(fn, b) {
     } else toast(e.message);
   } finally {
     busy = false;
+    app.removeAttribute("aria-busy");
     if (b) {
       b.disabled = false;
       b.removeAttribute("aria-busy");

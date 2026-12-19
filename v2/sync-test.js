@@ -79,17 +79,38 @@ const server = spawn(process.execPath, ["server.js"], {
 });
 const email = "synthetic@example.test",
   password = crypto.randomUUID();
-const act = (p, a) =>
-  p
+const settled = (p) =>
+  p.locator("main[aria-busy=true]").waitFor({ state: "detached" });
+const act = async (p, a) => {
+  await settled(p);
+  await p
     .locator('[data-act="' + a + '"]')
     .first()
     .click();
+  await settled(p);
+};
 const fill = (p, name, value) =>
   p
     .locator('[name="' + name + '"]')
     .first()
     .fill(value);
-const wait = (p, s) => p.locator(s).first().waitFor();
+async function wait(p, s) {
+  try {
+    await p.locator(s).first().waitFor();
+  } catch (e) {
+    const flags = await p.evaluate(() => ({
+      online: navigator.onLine,
+      hidden: document.hidden,
+      editor: !!document.querySelector("#editor"),
+      conflict: !!document.querySelector(".choices"),
+      pending: !!document.querySelector(".syncState"),
+      busy: !!document.querySelector("main[aria-busy]"),
+      count: document.querySelectorAll("article").length,
+    }));
+    console.error("::error::Expected " + s + " " + JSON.stringify(flags));
+    throw e;
+  }
+}
 const errors = [];
 async function signin(p, reg) {
   p.setDefaultTimeout(8000);
@@ -101,6 +122,7 @@ async function signin(p, reg) {
   await fill(p, "password", password);
   await p.locator("button[type=submit]").click();
   await wait(p, "nav");
+  await settled(p);
 }
 async function add(p, name) {
   await act(p, "Add bottle");
@@ -108,6 +130,7 @@ async function add(p, name) {
   await fill(p, "brand", "Fixture");
   await p.locator("#editor button[type=submit]").click();
   await p.locator("dialog").waitFor({ state: "hidden" });
+  await settled(p);
 }
 async function snapshot(p) {
   const response = await p.request.post(url + "load", {
@@ -117,13 +140,17 @@ async function snapshot(p) {
   return (await response.json()).rows;
 }
 const offline = async (p) => {
+  await settled(p);
+  await p.bringToFront();
   await p.context().setOffline(true);
   await p.reload();
   await wait(p, ".syncState");
 };
 const online = async (p) => {
+  await settled(p);
+  await p.bringToFront();
   await p.context().setOffline(false);
-  await p.evaluate(() => window.dispatchEvent(new Event("online")));
+  await p.waitForFunction(() => navigator.onLine);
 };
 let browser;
 try {
@@ -155,13 +182,11 @@ try {
     g.fillText("90 PROOF", 35, 220);
     return c.toDataURL().split(",")[1];
   });
-  await a
-    .locator("#photo")
-    .setInputFiles({
-      name: "label.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(png, "base64"),
-    });
+  await a.locator("#photo").setInputFiles({
+    name: "label.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(png, "base64"),
+  });
   await a.locator('[data-act="pick:0"]').waitFor({ timeout: 35000 });
   assert.match(await a.locator("#matches").innerText(), /Test Reserve/);
   await act(a, "close");
