@@ -1120,3 +1120,46 @@ label.file {
 .choices section {
   overflow-wrap: anywhere;
 }
+.suggestion,
+.priceOption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.suggestion img {
+  width: 56px;
+  height: 86px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.suggestion > div {
+  flex: 1;
+}
+.suggestion span,
+.priceOption span {
+  display: block;
+  margin: 5px 0;
+  font-size: 12px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.suggestion button,
+.priceOption button {
+  text-align: left;
+  justify-content: flex-start;
+  width: 100%;
+}
+.priceSearch {
+  padding: 14px;
+  margin: 8px 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.priceSearch h3 {
+  margin: 0;
+}
+.priceOption {
+  display: block;
+}

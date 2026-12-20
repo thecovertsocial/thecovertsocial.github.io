@@ -1,4 +1,9 @@
-import { validInventory } from "./validation.js";
+import {
+  validInventory,
+  passwordMin,
+  passwordMax,
+  validPassword,
+} from "./validation.js";
 import { homedir } from "node:os";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
@@ -90,7 +95,7 @@ createServer(async (req, res) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' https://world.openfoodfacts.org https://images.openfoodfacts.org; style-src 'self' 'unsafe-inline'",
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' https://world.openfoodfacts.org https://images.openfoodfacts.org https://prices.openfoodfacts.org; style-src 'self' 'unsafe-inline'",
   );
   const reply = (data) => {
     res.setHeader("Content-Type", "application/json");
@@ -126,7 +131,7 @@ createServer(async (req, res) => {
       email = String(b.email || "")
         .trim()
         .toLowerCase(),
-      pw = String(b.password || "");
+      pw = typeof b.password === "string" ? b.password : "";
     const sid = digest(
       req.headers.cookie?.match(/(?:^|; )cs2=([a-f0-9]{48})/)?.[1] || "",
     );
@@ -145,9 +150,8 @@ createServer(async (req, res) => {
       check(
         /^\S+@\S+\.\S+$/.test(email) &&
           email.length <= 254 &&
-          pw.length >= 12 &&
-          pw.length <= 256,
-        "Enter a valid email and 12–256 character password.",
+          validPassword(pw),
+        `Enter a valid email and a password with ${passwordMin}–${passwordMax} characters.`,
         400,
       );
       const user = one("SELECT * FROM users WHERE email=?", email);

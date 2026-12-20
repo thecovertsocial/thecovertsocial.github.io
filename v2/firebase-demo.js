@@ -20,7 +20,12 @@ import {
   setDoc,
 } from "firebase/firestore/lite";
 import { canonical, byId } from "./merge.js";
-import { validInventory } from "./validation.js";
+import {
+  validInventory,
+  passwordMin,
+  passwordMax,
+  validPassword,
+} from "./validation.js";
 import { project } from "./projection.js";
 const fail = (message, status = 403) => {
   throw Object.assign(Error(message), { status });
@@ -111,6 +116,11 @@ async function run(path, b) {
     return {};
   }
   if (path === "register" || path === "login") {
+    if (!validPassword(b.password))
+      fail(
+        `Use a password with ${passwordMin}–${passwordMax} characters.`,
+        400,
+      );
     const op =
       path === "login"
         ? signInWithEmailAndPassword

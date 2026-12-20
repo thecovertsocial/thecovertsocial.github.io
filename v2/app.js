@@ -1,7 +1,13 @@
 import { bottleArt } from "./illustration.js";
 import { recognize, labelHints } from "./recognize.js";
-import { validCode } from "./catalog.js";
-import { validInventory } from "./validation.js";
+import { reference } from "./reference.js";
+import { localPrice, lookup, openPrices, sameCode } from "./providers.js";
+import {
+  validInventory,
+  passwordMin,
+  passwordMax,
+  validPassword,
+} from "./validation.js";
 import { canonical, reconcile } from "./merge.js";
 import {
   Wine,
@@ -34,7 +40,8 @@ import readBook from "read-excel-file/browser";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import {
   parseCatalog,
-  lookup,
+  quotes,
+  validCode,
   suggestions,
   types,
   priceKinds,
@@ -441,10 +448,10 @@ function auth(action) {
       reset: "Reset password",
     }[action],
     login = action === "login";
-  app.innerHTML = `<section class="welcome"><div class="art">${brand}<div><small>THE PRIVATE VAULT</small><h1>A private spirits<br>collection.</h1></div></div><div class="auth"><form id="${action}"><small>MEMBER ACCESS</small><h2>${title}</h2><p>${login ? "Sign in to your collection." : action === "register" ? "Choose a password of at least 12 characters." : "Enter the single-use code saved from Settings or a temporary operator code."}</p>
+  app.innerHTML = `<section class="welcome"><div class="art">${brand}<div><small>THE PRIVATE VAULT</small><h1>A private spirits<br>collection.</h1></div></div><div class="auth"><form id="${action}"><small>MEMBER ACCESS</small><h2>${title}</h2><p>${login ? "Sign in to your collection." : action === "register" ? "Choose a password of at least " + passwordMin + " characters." : "Enter the single-use code saved from Settings or a temporary operator code."}</p>
  ${field("email", "Email address", "", "email", 'required autocomplete="username" placeholder="you@example.com"')}
  ${action === "reset" ? field("code", "Recovery code", "", "text", 'required autocomplete="one-time-code"') : ""}
- <div class="password">${field("password", login ? "Password" : "New password", "", "password", `required minlength="12" maxlength="256" placeholder="12 or more characters" autocomplete="${login ? "current" : "new"}-password"`)}${btn("eye", "Show password", Eye, "", true)}</div>
+ <div class="password">${field("password", login ? "Password" : "New password", "", "password", `required minlength="${passwordMin}" maxlength="${passwordMax}" placeholder="${passwordMin} or more characters" autocomplete="${login ? "current" : "new"}-password"`)}${btn("eye", "Show password", Eye, "", true)}</div>
  ${login ? btn("reset", "Forgot password?", null, "link") : ""}<div role="alert"></div>${submit(login ? "Sign in" : title)}
  <div class="switch">${login ? "New here?" : "Already a member?"} ${btn(login ? "register" : "login", login ? "Create account" : "Sign in", null, "link")}</div></form></div></section>`;
 }
@@ -694,20 +701,32 @@ function edit(x) {
     x && state.rows.some((r) => r.id === x.id) ? "Edit bottle" : "Add bottle",
     `<form id="editor">
  <div class="actions capture">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
- <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. Look up code sends the barcode to Open Food Facts. Confirm details before saving.</p>
+ <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. Search by name or barcode offline. Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
  ${input("name")}<div id="matches"></div>
  <div class="pair">${fields("brand category status qty")}</div>
  <datalist id="types">${opts(types)}</datalist><datalist id="statuses">${opts([...statuses, ...state.rows.map((x) => x.status)])}</datalist>
  <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${input("source")}</details>
- <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${select("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
+ <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${select("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><section class="priceSearch"><h3>Price references</h3>
+ <p>Check Open Prices sends just the barcode. Review dated USD observations before adding one to history. Your estimate stays unchanged.</p>
+ ${btn("prices", "Check Open Prices", Search)}
+ <div id="quotes" aria-live="polite"></div></section><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
  <details><summary>Tasting & organization</summary>${select("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
  <footer>${x ? "" : '<label class="check"><input type="checkbox" id="batch">Scan another after saving</label>'}${submit("Save bottle")}</footer></form>`,
   );
   preview();
   $("#editor").elements.namedItem("name").oninput = (e) =>
     suggest(e.target.value);
-  $("#editor").elements.barcode.oninput = (e) => suggest(e.target.value);
   const form = $("#editor");
+  form.elements.barcode.oninput = (e) => {
+    suggest(e.target.value);
+    showPrices(form);
+  };
+  form.elements.size.oninput = () => showPrices(form);
+  chosen = null;
+  form.elements.amount.oninput = () => {
+    if (!form.elements.amount.value) chosen = null;
+  };
+  showPrices(form);
   for (const id of ["camera", "photo"])
     $("#" + id).onchange = async (e) => {
       try {
@@ -741,8 +760,9 @@ async function identify(code, external = false) {
   if (!form) return;
   code = code.trim();
   form.elements.barcode.value = code;
+  showPrices(form);
   suggest(code);
-  if (matches.length && !external) return;
+  if (matches.length && !external && !prefs.external) return;
   if (!external && !prefs.external) {
     $("#matches").innerHTML =
       "<p>No local match. Try Look up code, scan the label or type the name below.</p>";
@@ -759,13 +779,25 @@ async function identify(code, external = false) {
   $("#matches").innerHTML = '<p role="status">Checking Open Food Facts…</p>';
   try {
     const result = await lookup(code);
-    if (current()) suggest(code, result);
+    if (!current()) return;
+    const size = form.elements.size.value;
+    if (size && result.size && Number(size) !== Number(result.size))
+      throw Error("Check the bottle size. It differs from the online listing.");
+    suggest(code, result);
   } catch (e) {
     if (!current()) return;
     suggest(code);
     $("#matches").insertAdjacentHTML(
       "afterbegin",
-      '<p role="status">No online result. Try a clear label photo, or enter a name and brand to continue.</p>',
+      '<p role="status">' +
+        esc(
+          e.name === "Error" ? e.message : "Unable to reach Open Food Facts.",
+        ) +
+        " " +
+        (matches.length
+          ? "Review local results below."
+          : "Try a label photo or enter details manually.") +
+        "</p>",
     );
   }
 }
@@ -811,12 +843,115 @@ function preview() {
 }
 function suggest(q, external) {
   scanRequest++;
-  matches = external
-    ? [external]
-    : suggestions([...references, ...state.rows], q);
+  const local = suggestions(
+    [
+      ...references.filter((row) => !row.shelf),
+      ...state.rows,
+      ...reference,
+      ...references.filter((row) => row.shelf),
+    ],
+    q,
+  );
+  matches = external ? [...local, external] : local;
   $("#matches").innerHTML = matches.length
-    ? `<p>${external ? "Catalog suggestion" : "Local matches"} · tap to fill</p>${matches.map((x, i) => btn("pick:" + i, x.name + " · " + (x.brand || x.category || "") + (x.source ? " · " + x.source : ""), Plus)).join("")}`
+    ? `<p>Review the label · tap a match to fill</p>${matches
+        .map((x, i) => {
+          const title = [
+            x.name || x.brand,
+            x.size && x.size + " mL",
+            x.abv && x.abv + "% ABV",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          const info =
+            x === external
+              ? "Open Food Facts"
+              : x.source || x.brand || "Your collection";
+          return `<div class="suggestion">${x.photo ? art(x) : ""}<div>${btn("pick:" + i, title, Plus)}<span>${esc(info)}</span>
+       ${x === external && x.photo ? btn("usePhoto:" + i, "Use photo only", Camera, "link") : ""}</div></div>`;
+        })
+        .join("")}`
     : "";
+}
+let offered = [],
+  chosen = null;
+function showPrices(form, online = [], message = "") {
+  const { barcode, size } = form.elements;
+  const code = barcode.value.trim();
+  const local = localPrice(code, size.value);
+  const imported =
+    validCode(code) &&
+    references.find(
+      (r) =>
+        r.shelf &&
+        sameCode(r.barcode, code) &&
+        (!size.value || Number(r.size) === Number(size.value)),
+    );
+  const importedPrice = imported?.shelf && {
+    ...imported.shelf,
+    bottleSize: imported.size,
+  };
+  offered = [importedPrice, local, ...online]
+    .filter(Boolean)
+    .filter(
+      (item, i, all) =>
+        all.findIndex(
+          (q) =>
+            q.kind === item.kind &&
+            q.date === item.date &&
+            q.amount === item.amount &&
+            (q.kind === "Historical shelf price" || q.source === item.source),
+        ) === i,
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
+  $("#quotes").innerHTML =
+    (message ? "<p>" + esc(message) + "</p>" : "") +
+    offered
+      .slice(0, 6)
+      .map(
+        (q, i) =>
+          `<div class="priceOption">${btn("usePrice:" + i, money(q.amount) + " · " + q.kind, Plus)}<span>${esc(q.date)} · ${esc(q.source)} · Low confidence</span></div>`,
+      )
+      .join("");
+}
+async function searchPrices() {
+  const form = $("#editor"),
+    code = form.elements.barcode.value.trim(),
+    size = form.elements.size.value;
+  if (!validCode(code)) throw Error("Enter a valid barcode to check prices.");
+  if (
+    size &&
+    [...reference, ...references].some(
+      (r) =>
+        r.size && sameCode(r.barcode, code) && Number(r.size) !== Number(size),
+    )
+  )
+    throw Error(
+      "Check the size. This barcode is listed for a different bottle size.",
+    );
+  const current = () =>
+    form.isConnected &&
+    code === form.elements.barcode.value.trim() &&
+    size === form.elements.size.value;
+  showPrices(form, [], "Checking Open Prices…");
+  try {
+    const rows = await quotes(openPrices, code);
+    if (current())
+      showPrices(
+        form,
+        rows,
+        rows.length
+          ? "Community observations · confirm size and location."
+          : "No qualifying USD observations found.",
+      );
+  } catch {
+    if (current())
+      showPrices(
+        form,
+        [],
+        "Open Prices is unavailable. You can add a price manually.",
+      );
+  }
 }
 async function scan() {
   if (!navigator.mediaDevices?.getUserMedia)
@@ -880,7 +1015,7 @@ function settings() {
   const mine = state.owner === state.me;
   return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
  ${btn("values", prefs.hideValue ? "Show card values" : "Hide card values")}</section>
- <section><h2>Local catalog</h2><p>Optional automatic lookup sends unmatched scanned barcodes to Open Food Facts. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Import replaces this device’s catalog.</p></section>
+ <section><h2>Local catalog</h2><p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
  <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel contains bottle fields only.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
  ${mine ? `<p>Edit offline on this private device. Your unencrypted copy syncs on reconnect. Sync before signing out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
  <section><h2>Shared collections</h2><form id="join">${field("code", "Manager invitation code", "", "text", "required")}${submit("Join collection")}</form>
@@ -910,6 +1045,10 @@ async function formSubmit(id, v) {
   if ((state.pending && ["guest", "join"].includes(id)) || review)
     throw Error("Sync your changes first.");
   if (["login", "register", "reset"].includes(id)) {
+    if (!(__FIREBASE__ && id === "reset") && !validPassword(v.password))
+      throw Error(
+        `Use a password with ${passwordMin}–${passwordMax} characters.`,
+      );
     await api(id, v);
     if (__FIREBASE__ && id === "reset") {
       auth("login");
@@ -936,6 +1075,24 @@ async function formSubmit(id, v) {
     if (amount !== "") {
       if (!origin.trim() || !when)
         throw Error("Add a price source and observation date.");
+      if (
+        chosen &&
+        (!sameCode(chosen.code, x.barcode.trim()) ||
+          (chosen.size && Number(chosen.size) !== Number(x.size)))
+      )
+        throw Error(
+          "Bottle details changed. Clear the amount or select the price again.",
+        );
+      if (
+        x.history.some(
+          (q) =>
+            q.kind === kind &&
+            q.date === when &&
+            q.source === origin &&
+            q.amount === +amount,
+        )
+      )
+        throw Error("This price is already in the bottle history.");
       x.history.push({ kind, amount: +amount, source: origin, date: when });
     }
     if (
@@ -953,7 +1110,8 @@ async function formSubmit(id, v) {
       i < 0 &&
       state.rows.some(
         (y) =>
-          (x.barcode && y.barcode === x.barcode) ||
+          (x.barcode &&
+            (y.barcode === x.barcode || sameCode(y.barcode, x.barcode))) ||
           normalize(y.name) === normalize(x.name),
       ) &&
       !confirm("Possible duplicate. Save another entry?")
@@ -1088,7 +1246,7 @@ async function act(key) {
   if (a === "recovery")
     return show(
       "Emergency access",
-      `<form id="recovery"><p>Save a single-use code in your password manager. Creating a new code invalidates your previous code.</p>${field("password", "Current password", "", "password", 'required autocomplete="current-password"')}${submit("Create recovery code")}</form>`,
+      `<form id="recovery"><p>Save a single-use code in your password manager. Creating a new code invalidates your previous code.</p>${field("password", "Current password", "", "password", `required minlength="${passwordMin}" maxlength="${passwordMax}" autocomplete="current-password"`)}${submit("Create recovery code")}</form>`,
     );
   if (a === "close") return close();
   if (a === "retry") return location.reload();
@@ -1191,14 +1349,67 @@ async function act(key) {
     theme();
     return render();
   }
+  if (a === "prices") return searchPrices();
+  if (a === "usePrice") {
+    const form = $("#editor"),
+      q = offered[i];
+    if (!q) return;
+    const fields = form.elements;
+    chosen = {
+      code: fields.barcode.value.trim(),
+      size:
+        fields.size.value ||
+        q.bottleSize ||
+        (q.kind === "Historical shelf price" ? "750" : ""),
+    };
+    if (!fields.size.value && chosen.size) fields.size.value = chosen.size;
+    fields.amount.value = q.amount;
+    fields.origin.value = q.source;
+    fields.when.value = q.date;
+    fields.kind.value = q.kind;
+    return toast("Review the observation, then save the bottle.");
+  }
+  if (a === "usePhoto") {
+    const el = $("#editor"),
+      item = matches[i];
+    if (!item?.photo || !sameCode(el.elements.barcode.value, item.barcode))
+      return;
+    if (draft.photo && !confirm("Replace the current photo?")) return;
+    draft = { ...draft, photo: item.photo };
+    const source = el.elements.source;
+    source.value = [item.source, source.value].filter(Boolean).join(" · ");
+    preview();
+    return toast("Product photo selected. Save to keep it.");
+  }
   if (a === "pick") {
     const el = $("#editor"),
       item = matches[i];
     if (!item) return;
+    if (
+      item.barcode &&
+      item.size &&
+      el.elements.size.value &&
+      Number(item.size) !== Number(el.elements.size.value) &&
+      !confirm("This listing has a different bottle size. Replace the size?")
+    )
+      return;
+    const keepSource = el.elements.source.value;
     for (const k of Object.keys(item))
       if (el.elements.namedItem(k) && item[k])
         el.elements.namedItem(k).value = item[k];
-    draft = { ...draft, photo: draft.photo || item.photo || "" };
+    if (
+      item.photo &&
+      (!draft.photo ||
+        confirm("Replace the current photo with the catalog photo?"))
+    )
+      draft = { ...draft, photo: item.photo };
+    else if (
+      draft.photo &&
+      keepSource.startsWith("Open Food Facts · ODbL") &&
+      keepSource !== el.elements.source.value
+    )
+      el.elements.source.value = keepSource + " · " + el.elements.source.value;
+    showPrices(el);
     preview();
     $("#matches").innerHTML = "";
     return toast("Review suggested details before saving.");

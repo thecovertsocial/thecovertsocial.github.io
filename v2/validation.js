@@ -1,3 +1,11 @@
+// Firebase email/password accepts a six-character minimum by default.
+export const passwordMin = 6;
+export const passwordMax = 256;
+export const validPassword = (value) =>
+  typeof value === "string" &&
+  value.length >= passwordMin &&
+  value.length <= passwordMax;
+
 const strings = [
   "brand",
   "name",

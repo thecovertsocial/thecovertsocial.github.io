@@ -29,6 +29,8 @@ jobs:
       - run: node --import ./test-diagnostics.js test.js
       - run: node --import ./test-diagnostics.js sync-test.js
         if: ${{ !cancelled() }}
+      - run: node --import ./test-diagnostics.js provider-test.js
+        if: ${{ !cancelled() }}
       - run: node --import ./test-diagnostics.js gallery-test.js
         if: ${{ !cancelled() }}
   firebase:

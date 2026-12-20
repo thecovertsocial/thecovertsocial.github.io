@@ -4,8 +4,9 @@ import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { chromium } from "playwright";
+import { lookup } from "./providers.js";
 import bwip from "bwip-js";
-import { catalogRows, lookup, quotes, suggestions } from "./catalog.js";
+import { catalogRows, quotes, suggestions } from "./catalog.js";
 import { project } from "./projection.js";
 const dir = mkdtempSync(tmpdir() + "/covert-"),
   env = {
@@ -77,7 +78,7 @@ try {
     assert.deepEqual(violations, []);
   }
   const email = "owner@example.test",
-    password = "synthetic-pass-1234";
+    password = "aaaaaa";
   await p.goto(url);
   await wait("#login");
   await snap("welcome");
@@ -85,7 +86,17 @@ try {
   await p.setViewportSize({ width: 320, height: 720 });
   await snap("compact");
   await p.setViewportSize({ width: 390, height: 844 });
+  const pw = p.locator("[name=password]");
+  assert.equal(await pw.getAttribute("autocomplete"), "current-password");
+  await click("reset");
+  assert.equal(await pw.getAttribute("minlength"), "6");
+  assert.equal(await pw.getAttribute("autocomplete"), "new-password");
+  await click("login");
   await click("register");
+  assert.equal(await pw.getAttribute("autocomplete"), "new-password");
+  await fill("password", "aaaaa");
+  assert(await pw.evaluate((el) => el.validity.tooShort));
+  assert.equal(await pw.getAttribute("minlength"), "6");
   await fill("email", email);
   await fill("password", password);
   await submit();
@@ -347,11 +358,24 @@ try {
     .trim()
     .split(" ")
     .pop();
-  await anon("reset", { email, password: password + "x", code });
+  await anon("reset", { email, password: "12345", code }, 400);
+  await anon("reset", { email, password: "123456", code });
   await owner("load", {}, 401);
   await owner("reset", { email, password, code }, 403);
   await anon("logout");
   await anon("load", {}, 401);
+  await owner("login", { email, password }, 403);
+  await owner("login", { email, password: "123456" });
+  const short = { email: "short@example.test", password: "abcde" };
+  await anon("register", short, 400);
+  await anon("register", { ...short, password: 123456 }, 400);
+  await anon("register", { ...short, password: "x".repeat(257) }, 400);
+  for (let count = 0; count < 10; count++)
+    await anon("login", { email: "limits@example.test", password }, 403);
+  await anon("login", { email: "limits@example.test", password }, 429);
+  console.log(
+    "PASS password lengths, no composition rules, recovery and login throttling",
+  );
   assert.equal(suggestions([...records, ...records], "reserve").length, 1);
   assert.deepEqual(
     await quotes({ history: () => [{ amount: -1 }] }, "123"),

@@ -1,5 +1,10 @@
 self.oninstall = (e) =>
-  e.waitUntil(caches.open(version).then((c) => c.addAll(files)));
+  e.waitUntil(
+    caches
+      .open(version)
+      .then((c) => c.addAll(files))
+      .then(() => self.skipWaiting()),
+  );
 self.onactivate = (e) =>
   e.waitUntil(
     caches

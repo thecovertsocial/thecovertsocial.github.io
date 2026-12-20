@@ -4,7 +4,8 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { reconcile } from "./merge.js";
-import { parseCatalog, lookup, suggestions, validCode } from "./catalog.js";
+import { parseCatalog, suggestions, validCode } from "./catalog.js";
+import { lookup } from "./providers.js";
 import { labelHints } from "./recognize.js";
 
 const remote = { id: "x", name: "Cloud" },
@@ -45,6 +46,7 @@ global.fetch = async () => {
   calls++;
   return Response.json({
     product: {
+      code: "1234567890128",
       product_name: "Fixture",
       brands: "Test only",
       categories: "Irish whiskey",
@@ -57,7 +59,7 @@ try {
   const item = await lookup("1234567890128");
   assert.equal(item.category, "Irish whiskey");
   assert.equal(item.size, "700");
-  assert.equal(item.abv, 40);
+  assert.equal(item.abv, ""); // A nutrient per 100 g cannot establish ABV.
   await lookup(item.barcode);
   assert.equal(calls, 1);
 } finally {
@@ -237,7 +239,7 @@ try {
   await act(a, "reset");
   await fill(a, "email", email);
   await fill(a, "code", code);
-  await fill(a, "password", password + "2");
+  await fill(a, "password", "123456");
   await a.locator("#reset button[type=submit]").click();
   await wait(a, ".empty");
   assert.equal(

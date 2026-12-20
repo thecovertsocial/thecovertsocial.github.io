@@ -9,7 +9,7 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 });
 const email = crypto.randomUUID() + "@example.test",
-  password = crypto.randomUUID();
+  password = "bbbbbb";
 const errors = [];
 const page = async () => {
   const p = await browser.newPage();
@@ -33,6 +33,10 @@ const wait = (p, s) => p.locator(s).first().waitFor();
 const register = async (p, mail) => {
   await act(p, "register");
   await fill(p, "email", mail);
+  await fill(p, "password", "12345");
+  assert(
+    await p.locator("[name=password]").evaluate((el) => el.validity.tooShort),
+  );
   await fill(p, "password", password);
   await submit(p);
   await wait(p, ".empty");
@@ -130,13 +134,13 @@ try {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ oobCode, newPassword: password + "x" }),
+        body: JSON.stringify({ oobCode, newPassword: "123456" }),
       },
     );
   assert.equal((await reset()).status, 200);
   assert.equal((await reset()).status, 400);
   await fill(p, "email", email);
-  await fill(p, "password", password + "x");
+  await fill(p, "password", "123456");
   await submit(p);
   await wait(p, ".empty");
   assert.deepEqual(errors, []);

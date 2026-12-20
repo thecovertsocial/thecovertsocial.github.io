@@ -2,6 +2,12 @@
 
 The accepted baseline was `cd28d6a`. Continue in `v2/` on `covert-social-v2`. The legacy root application remains on its original code. This is a development build, with no live account migration, deployment or Firebase connection. Use synthetic data only. There is no subscription or paid integration in this build.
 
+## Barcode and authentication update
+
+The mobile preview uses a six-character minimum and 256-character maximum, with no composition rules. Both app builds share validation with the SQLite service. Password managers, throttling, persistent sessions and single-use recovery are retained. Choose a longer unique password when possible. No Firebase project policy was edited.
+
+See [the 40-product study](COVERAGE.md) for coverage and limitations. The built-in list contains 36 manually checked 750 mL references. Optional Michigan price books stay on the device. Run the live audit only after the three provider domains are applied to the active runtime. Public lookup tests in CI use intercepted responses. The production site and Google project remain separate.
+
 ## Start the packaged preview
 
 Extract the archive, enter `preview/` and run `node server.js` using Node 24. The default server listens on loopback port 4173. The archive includes the compiled client, fonts, scanner, English OCR worker and language data. Running it needs no package installation or external OCR service. Use an isolated browser profile and create a test account. In Settings, generate a recovery code and store it privately. Enable offline editing only on a trusted device.
@@ -23,7 +29,7 @@ npm start
 
 On another system use the normal npm cache. Set CHROMIUM to your Chromium or Chrome executable if needed. TEST_OCR=1 optionally enables and checks the older server-side Tesseract path for a synthetic test image. The app uses on-device OCR by default. The full suite generates a monochrome synthetic camera stream from a PNG without system video tools. Screenshots and databases are generated in unique temporary test folders. Copy wanted artifacts to persistent storage. Service worker versions include the client and worker source hashes. Rebuild after changing code, close older tabs and reload.
 
-- `npm test` runs the browser, API, synchronization, offline and recovery suites using ephemeral databases on loopback ports 4189 and 4191.
+- `npm test` runs the browser, API, synchronization, offline and recovery suites using ephemeral databases on loopback ports 4189, 4191 and 4195. This includes the full sample and provider contract checks.
 - `npm run test:gallery` runs the camera, layout and accessibility checks and saves screenshots on port 4194. It never seeds a real database. All gallery names, artwork, amounts and ratings illustrate test fixtures.
 - `npm run build:firebase` builds a separate, loopback-only static client. See [Firebase compatibility](FIREBASE.md) for setup, rules and testing.
 - `npm run package` prints the SQLite runtime archive path. No inventory, session, reset code or private key belongs in this archive. The source archive contains the tests, workflow and build instructions.
