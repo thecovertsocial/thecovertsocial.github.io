@@ -41,8 +41,10 @@ export function project(records, settings = {}) {
             continue;
           if (
             k === "photo" &&
-            typeof r.source === "string" &&
-            r.source.startsWith("Open Food Facts · ODbL") &&
+            [r.source, r.photoCredit].some(
+              (s) =>
+                typeof s === "string" && s.startsWith("Open Food Facts · ODbL"),
+            ) &&
             /^\d{8,14}$/.test(r.barcode)
           )
             out.source =

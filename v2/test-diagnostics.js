@@ -4,7 +4,7 @@ if (process.env.GITHUB_ACTIONS) {
   process.on("uncaughtExceptionMonitor", (e) => {
     const stack = String(e.stack || "");
     const frame = stack.match(
-      /\/(test|rules-test|sync-test|gallery-test|firebase-test|visual)\.js:([0-9]+):[0-9]+/,
+      /\/(test|rules-test|sync-test|gallery-test|firebase-test|provider-test|intelligence-test|visual)\.js:([0-9]+):[0-9]+/,
     );
     const test = process.argv[1].split("/").pop();
     const site = frame ? frame[1] + " line " + frame[2] : test;

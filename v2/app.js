@@ -1,3 +1,4 @@
+import { intelligenceUI } from "./intelligence/ui.js";
 import { bottleArt } from "./illustration.js";
 import { recognize, labelHints } from "./recognize.js";
 import { reference } from "./reference.js";
@@ -313,6 +314,7 @@ async function load(owner, auto = false) {
     (prior.rev === next.rev ||
       (__FIREBASE__ && canonical(prior.rows) === canonical(next.rows))) &&
     !offline &&
+    JSON.stringify(prior.intel) === JSON.stringify(next.intel) &&
     JSON.stringify(prior.links) === JSON.stringify(next.links) &&
     JSON.stringify(prior.owners) === JSON.stringify(next.owners)
   )
@@ -405,7 +407,7 @@ async function save(rows) {
       rows,
       base: state.rows,
     });
-    state = { ...state, rows, rev: result.rev };
+    state = { ...state, rows, rev: result.rev, intel: result.intel };
   } catch (e) {
     if (isNetwork(e)) return stage();
     if (e.status !== 409) throw e;
@@ -488,6 +490,7 @@ function render() {
        : `
  <div class="hero"><small>${guest ? "GUEST SHOWCASE" : "A private spirits collection."}</small><h1>${guest ? "The collection" : page === "Wishlist" ? "Wishlist" : "My collection"}</h1>
  ${guest ? state.rows.length + " selections" : page === "Wishlist" ? state.rows.filter((x) => x.status === "Wishlist").length + " on your list" : `<div class="stats"><div><strong>${total(a)}</strong>Bottles</div>${prefs.hideValue ? "" : `<div><strong>${a.some((x) => x.value !== "" && x.value != null) ? money(sum(a, "value")) : "—"}</strong>Est. value</div>`}<div><strong>${new Set(a.map((x) => x.category).filter(Boolean)).size}</strong>Spirits</div></div>`}</div>
+ ${canResearch() ? ci.launcher() : ""}
  <div class="toolbar"><label class="search">${icon(Search)}<input aria-label="Search collection" placeholder="Search bottles…" type="search" id="search" value="${esc(query)}"></label>${btn("filter", "Filters", SlidersHorizontal, category !== "All spirits" || min || locationFilter ? "selected" : "", true)}${btn("layout", prefs.list ? "Grid view" : "List view", prefs.list ? LayoutGrid : List, "", true)}${guest ? "" : btn("scan", "Scan", ScanBarcode, "", true)}</div>
  ${
    page === "Collection" && !guest
@@ -517,7 +520,7 @@ function render() {
          .join("")}</div>`
      : ""
  }
- <div id="results"></div>`
+ <div id="results"></div>${!__FIREBASE__ && guest ? ci.attribution : ""}`
  }</section>`;
   if ($("#results")) {
     $("#search").oninput = (e) => {
@@ -637,6 +640,7 @@ function insights(a) {
 const labels = {
   name: "Product name",
   brand: "Brand",
+  ...(__FIREBASE__ ? {} : { mashBill: "Mash bill / ingredients" }),
   category: "Spirit category",
   type: "Spirit type",
   edition: "Edition / batch",
@@ -676,7 +680,9 @@ const input = (k) =>
         ? "date"
         : "text",
     {
-      brand: 'required maxlength="180"',
+      brand: __FIREBASE__
+        ? 'required maxlength="180"'
+        : 'maxlength="180" placeholder="Optional"',
       name: 'required maxlength="180"',
       status: 'required list="statuses"',
       category: 'list="types"',
@@ -702,10 +708,10 @@ function edit(x) {
     `<form id="editor">
  <div class="actions capture">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
  <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. Search by name or barcode offline. Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
- ${input("name")}<div id="matches"></div>
+ ${input("name")}${!__FIREBASE__ && !x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
  <div class="pair">${fields("brand category status qty")}</div>
  <datalist id="types">${opts(types)}</datalist><datalist id="statuses">${opts([...statuses, ...state.rows.map((x) => x.status)])}</datalist>
- <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${input("source")}</details>
+ <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${__FIREBASE__ ? "" : input("mashBill")}${input("source")}</details>
  <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${select("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><section class="priceSearch"><h3>Price references</h3>
  <p>Check Open Prices sends just the barcode. Review dated USD observations before adding one to history. Your estimate stays unchanged.</p>
  ${btn("prices", "Check Open Prices", Search)}
@@ -739,7 +745,11 @@ function edit(x) {
         image.close();
         if (!form.isConnected) return;
         stream?.stop();
-        draft = { ...draft, photo: c.toDataURL("image/jpeg", 0.79) };
+        draft = {
+          ...draft,
+          ...(__FIREBASE__ ? {} : { photoCredit: undefined }),
+          photo: c.toDataURL("image/jpeg", 0.79),
+        };
         preview();
         try {
           const code = (
@@ -1003,19 +1013,21 @@ const detail = (x) =>
       ([k]) => x[k] !== "" && x[k] != null && k !== "name" && k !== "favorite",
     )
     .map(([k, l]) => `<dt>${l}</dt><dd>${esc(x[k])}</dd>`)
-    .join("")}</dl>${history(x)}</div>`;
+    .join(
+      "",
+    )}</dl>${x.photo && x.photoCredit ? `<p class="credit">${esc(x.photoCredit)}</p>` : ""}${history(x)}</div>`;
 function view(i) {
   const x = state.rows[i];
   show(
     x.name,
-    `${guest ? "" : `<div class="actions">${btn("edit:" + i, "Edit", null, "primary")}${btn("increase:" + i, inStock(x) ? "+1" : x.status === "Wishlist" ? "Acquire" : "Restock")}${inStock(x) ? btn("decrease:" + i, "−1") : ""}${btn("toggle:" + i, comp.includes(x.id) ? "Unpin" : "Compare")}</div>`}${detail(x)}${guest ? "" : btn("delete:" + i, "Delete bottle", X, "danger")}`,
+    `${guest ? "" : `<div class="actions">${btn("edit:" + i, "Edit", null, "primary")}${btn("increase:" + i, inStock(x) ? "+1" : x.status === "Wishlist" ? "Acquire" : "Restock")}${inStock(x) ? btn("decrease:" + i, "−1") : ""}${btn("toggle:" + i, comp.includes(x.id) ? "Unpin" : "Compare")}</div>`}${canResearch() ? ci.link(i) : ""}${detail(x)}${guest ? "" : btn("delete:" + i, "Delete bottle", X, "danger")}`,
   );
 }
 function settings() {
   const mine = state.owner === state.me;
   return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
  ${btn("values", prefs.hideValue ? "Show card values" : "Hide card values")}</section>
- <section><h2>Local catalog</h2><p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
+ <section><h2>Local catalog</h2>${!__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
  <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel contains bottle fields only.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
  ${mine ? `<p>Edit offline on this private device. Your unencrypted copy syncs on reconnect. Sync before signing out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
  <section><h2>Shared collections</h2><form id="join">${field("code", "Manager invitation code", "", "text", "required")}${submit("Join collection")}</form>
@@ -1034,6 +1046,7 @@ async function link(kind, options) {
   );
 }
 async function formSubmit(id, v) {
+  if (id === "askForm" && canResearch()) return ci.send(v.question);
   if (id === "recovery") {
     const { code } = await api("recovery", v);
     show(
@@ -1068,8 +1081,12 @@ async function formSubmit(id, v) {
       status: v.status.trim(),
       history: [...(draft.history || [])],
     };
-    if (!x.name || !x.brand.trim() || !x.status)
-      throw Error("Name, brand and status are required.");
+    if (!x.name || (__FIREBASE__ && !x.brand.trim()) || !x.status)
+      throw Error(
+        __FIREBASE__
+          ? "Name, brand and status are required."
+          : "Name and status are required.",
+      );
     if (x.status === "Finished") x.qty = "0";
     else if (+x.qty === 0) x.qty = "1";
     if (amount !== "") {
@@ -1195,9 +1212,13 @@ async function restore(file) {
         );
         if (
           row.some((v) => v != null && String(v).trim()) &&
-          (!x.name.trim() || !x.brand.trim())
+          (!x.name.trim() || (__FIREBASE__ && !x.brand.trim()))
         )
-          throw Error("A populated row is missing its brand or product name.");
+          throw Error(
+            __FIREBASE__
+              ? "A populated row is missing its brand or product name."
+              : "A populated row is missing its product name.",
+          );
         if (x.name.trim())
           rows.push({
             ...x,
@@ -1243,6 +1264,24 @@ async function act(key) {
     throw Error("Review your changes first.");
   if (state.pending && ["logout", "trust", "invite"].includes(a))
     throw Error("Sync your changes first.");
+  if (
+    [
+      "ask",
+      "research",
+      "researchRefresh",
+      "prompt",
+      "inspect",
+      "updateResearch",
+      "go",
+      "choose",
+      "dismissResearch",
+      "retryResearch",
+      "onlineResearch",
+    ].includes(a)
+  ) {
+    if (!canResearch()) throw Error("Reconnect to your own collection first.");
+    return ci.action(a, id);
+  }
   if (a === "recovery")
     return show(
       "Emergency access",
@@ -1338,7 +1377,11 @@ async function act(key) {
     return preview();
   }
   if (a === "removePhoto") {
-    draft = { ...draft, photo: "" };
+    draft = {
+      ...draft,
+      ...(__FIREBASE__ ? {} : { photoCredit: undefined }),
+      photo: "",
+    };
     return preview();
   }
   if (a === "lookup")
@@ -1375,7 +1418,11 @@ async function act(key) {
     if (!item?.photo || !sameCode(el.elements.barcode.value, item.barcode))
       return;
     if (draft.photo && !confirm("Replace the current photo?")) return;
-    draft = { ...draft, photo: item.photo };
+    draft = {
+      ...draft,
+      ...(__FIREBASE__ ? {} : { photoCredit: undefined }),
+      photo: item.photo,
+    };
     const source = el.elements.source;
     source.value = [item.source, source.value].filter(Boolean).join(" · ");
     preview();
@@ -1402,7 +1449,11 @@ async function act(key) {
       (!draft.photo ||
         confirm("Replace the current photo with the catalog photo?"))
     )
-      draft = { ...draft, photo: item.photo };
+      draft = {
+        ...draft,
+        ...(__FIREBASE__ ? {} : { photoCredit: undefined }),
+        photo: item.photo,
+      };
     else if (
       draft.photo &&
       keepSource.startsWith("Open Food Facts · ODbL") &&
@@ -1614,6 +1665,61 @@ async function refreshNow() {
     } else if (!isNetwork(e)) toast(e.message);
   }
 }
+function canResearch() {
+  return (
+    !__FIREBASE__ &&
+    !!state.me &&
+    state.me === state.owner &&
+    !guest &&
+    !offline &&
+    !state.pending &&
+    !review
+  );
+}
+const ci = __FIREBASE__
+  ? null
+  : intelligenceUI({
+      btn,
+      icon,
+      esc,
+      api,
+      state: () => state,
+      show,
+      close,
+      modal,
+      load,
+      labels,
+      toast,
+      navigate: act,
+    });
+let reported = false;
+function signal(kind) {
+  if (!canResearch() || reported) return;
+  reported = true;
+  api("signal", { kind, owner: state.owner }).catch(() => {});
+}
+window.addEventListener(
+  "error",
+  (e) => {
+    if (e.target instanceof HTMLImageElement) {
+      const fallback = document.createElement("span");
+      fallback.className = "ci-missing";
+      fallback.textContent = "Photo unavailable";
+      e.target.replaceWith(fallback);
+      signal("image");
+    } else if (e instanceof ErrorEvent) signal("ui");
+  },
+  true,
+);
+setInterval(() => {
+  if (
+    canResearch() &&
+    (state.intel?.queued || state.intel?.running || state.intel?.retry) &&
+    !modal.open &&
+    !document.activeElement?.matches("input,select,textarea")
+  )
+    refresh();
+}, 4000);
 setInterval(refresh, 30000);
 window.ononline = refresh;
 window.onoffline = () => {

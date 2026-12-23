@@ -1,3 +1,10 @@
+import { intelligence } from "./intelligence/engine.js";
+import {
+  answer,
+  modelProvider,
+  localModel,
+  proposals,
+} from "./intelligence/concierge.js";
 import {
   validInventory,
   passwordMin,
@@ -72,6 +79,30 @@ function transaction(fn) {
     throw e;
   }
 }
+const ai = intelligence(
+  { one, all, run, transaction, db },
+  {
+    delay: Math.min(
+      6000,
+      Math.max(1600, +process.env.COVERT_RESEARCH_DELAY || 1600),
+    ),
+  },
+);
+if (process.argv[2] === "maintenance") {
+  ai.maintain();
+  console.log(
+    JSON.stringify(
+      proposals(
+        all("SELECT kind,sum(n) AS n FROM health_events GROUP BY kind"),
+      ),
+      null,
+      2,
+    ),
+  );
+  process.exit();
+}
+const model = modelProvider();
+ai.start();
 const assets = {
   gz: "application/octet-stream",
   html: "text/html",
@@ -305,12 +336,76 @@ createServer(async (req, res) => {
           me,
         ),
     );
+    if (path === "intelligence") {
+      check(owner === me);
+      const result = ai.report(owner, b.id);
+      check(result, "Bottle unavailable", 404);
+      return reply({
+        ...result,
+        rev: one("SELECT rev FROM vault WHERE owner=?", owner).rev,
+      });
+    }
+    if (path === "research") {
+      check(owner === me);
+      limit("research:" + me, 24);
+      const result = ai.action(owner, b.id, b.kind, b.choice, b.rev);
+      check(
+        !result.error,
+        "Refresh and review the current bottle.",
+        result.error || 400,
+      );
+      return reply(result);
+    }
+    if (path === "signal") {
+      check(owner === me && ["image", "ui"].includes(b.kind));
+      limit("signal:" + me, 6);
+      ai.incident(b.kind);
+      return reply({});
+    }
+    if (path === "concierge") {
+      check(owner === me);
+      check(
+        typeof b.question === "string" &&
+          b.question.trim() &&
+          b.question.length <= 400,
+        "Enter a question of up to 400 characters.",
+        400,
+      );
+      limit("ask:" + me, 20);
+      const rows = JSON.parse(
+        one("SELECT data FROM vault WHERE owner=?", me).data,
+      );
+      const useModel =
+        model !== localModel &&
+        (!model.cloud || b.allowCloud === true) &&
+        ai.quota(me, "model", 12) &&
+        (!model.cloud || ai.quota("*", "cloud", 12));
+      const response = await answer(
+        b.question,
+        rows,
+        useModel ? model : localModel,
+        () => ai.incident("provider"),
+      );
+      check(
+        one(
+          "SELECT email FROM sessions WHERE key=? AND email=? AND expires>?",
+          sid,
+          me,
+          now(),
+        ),
+        "Session ended.",
+        401,
+      );
+      return reply(response);
+    }
     if (path === "load") {
       const { rev } = one("SELECT rev FROM vault WHERE owner=?", owner);
       return reply({
         me,
         owner,
         rev,
+        intel: me === owner ? ai.summary(owner) : undefined,
+        cloudAvailable: me === owner && !!model.cloud,
         rows:
           b.knownRevision === rev
             ? undefined
@@ -337,20 +432,28 @@ createServer(async (req, res) => {
         Number.isSafeInteger(b.rev) &&
           validInventory(a) &&
           Buffer.byteLength(JSON.stringify(a)) <= 31000000,
-        "Check name, brand, quantity, amounts, IDs, photos and the 31 MB limit.",
+        "Check name, quantity, amounts, IDs, photos and the 31 MB limit.",
         400,
       );
-      check(
+      const result = transaction(() => {
+        const prior = one("SELECT data,rev FROM vault WHERE owner=?", owner);
+        check(
+          prior.rev === b.rev,
+          "Collection changed on another device. Reload before retrying.",
+          409,
+        );
         run(
-          "UPDATE vault SET data=?, rev=rev+1 WHERE owner=? AND rev=?",
+          "UPDATE vault SET data=?,rev=rev+1 WHERE owner=?",
           JSON.stringify(a),
           owner,
-          b.rev,
-        ).changes,
-        "Collection changed on another device. Reload before retrying.",
-        409,
-      );
-      return reply({ rev: b.rev + 1 });
+        );
+        ai.reconcile(owner, a, JSON.parse(prior.data));
+        return {
+          rev: b.rev + 1,
+          intel: me === owner ? ai.summary(owner) : undefined,
+        };
+      });
+      return reply(result);
     }
     check(owner === me);
     if (path === "link") {

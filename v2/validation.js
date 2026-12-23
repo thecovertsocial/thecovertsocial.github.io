@@ -12,6 +12,8 @@ const strings = [
   "category",
   "status",
   "type",
+  "mashBill",
+  "photoCredit",
   "edition",
   "distillery",
   "country",
@@ -44,9 +46,7 @@ function valid(x) {
     !x.id.trim() ||
     x.deleted === true ||
     typeof x.name !== "string" ||
-    typeof x.brand !== "string" ||
-    !x.name.trim() ||
-    !x.brand?.trim()
+    !x.name.trim()
   )
     return false;
   if (strings.some((k) => x[k] != null && typeof x[k] !== "string"))

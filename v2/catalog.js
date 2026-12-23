@@ -68,6 +68,7 @@ export function suggestions(rows, q) {
   const query = normalize(q).trim();
   const words = [...new Set(query.split(" ").filter((w) => w.length > 1))];
   if (!words.length) return [];
+  const terms = words.filter((w) => /\p{L}/u.test(w));
   const unique = new Map(),
     barcode = validCode(query);
   if (/^\d{8,}$/.test(query) && !barcode) return [];
@@ -86,6 +87,7 @@ export function suggestions(rows, q) {
         row.distillery,
       ].join(" "),
     );
+    if (terms.length && !terms.some((w) => label.includes(w))) continue;
     const score = barcode
       ? Number(id === query.padStart(14, "0"))
       : words.reduce(

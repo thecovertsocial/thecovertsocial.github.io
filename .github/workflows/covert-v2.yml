@@ -31,6 +31,8 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node --import ./test-diagnostics.js provider-test.js
         if: ${{ !cancelled() }}
+      - run: node --import ./test-diagnostics.js intelligence-test.js
+        if: ${{ !cancelled() }}
       - run: node --import ./test-diagnostics.js gallery-test.js
         if: ${{ !cancelled() }}
   firebase:

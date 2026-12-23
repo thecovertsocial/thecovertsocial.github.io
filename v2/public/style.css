@@ -1163,3 +1163,245 @@ label.file {
 .priceOption {
   display: block;
 }
+/* Covert Intelligence */
+.ci-launch,
+.ci-head,
+.ci-message,
+.ci-tabs,
+.ci-totals,
+.ci-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ci-launch,
+.ci-head {
+  justify-content: space-between;
+}
+.ci-launch {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  padding: 4px 8px;
+  margin: 14px 0;
+}
+.ci-launch + .toolbar {
+  margin-top: 12px;
+}
+.ci-launch button,
+.ci-head .link,
+.ci-line {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 9px;
+}
+.ci-launch svg,
+.ci-intro svg,
+.ci-detail svg,
+.ci-option a,
+.ci-count,
+.ci-body a {
+  color: var(--gold);
+}
+.ci-launch .ci-count {
+  flex-direction: row-reverse;
+  font-size: 13px;
+  gap: 4px;
+}
+.ci-launch button:first-child {
+  justify-content: flex-start;
+  flex: 1;
+}
+.ci-count svg {
+  width: 16px;
+}
+.ci-hint,
+.ci-caution {
+  background: var(--tint);
+  color: var(--gold);
+  padding: 12px 15px;
+  border-radius: 14px;
+}
+.ci-tabs {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.ci-tabs button {
+  flex: 1;
+}
+.ci-body {
+  min-height: 42vh;
+  margin-top: 12px;
+}
+.ci-intro {
+  text-align: center;
+  padding: 22px 0 8px;
+}
+.ci-intro > svg {
+  width: 40px;
+  height: 40px;
+  stroke-width: 1.4;
+}
+.ci-body h3 {
+  font:
+    500 24px/1.15 Fraunces,
+    Georgia,
+    serif;
+  margin: 10px 0;
+}
+.ci-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.ci-prompts button {
+  font-size: 13px;
+  border-radius: 25px;
+}
+.ci-message input {
+  margin: 0;
+  flex: 1;
+  min-height: 48px;
+  font-size: 16px;
+}
+.ci-message button {
+  width: 48px;
+  height: 48px;
+}
+#askForm {
+  position: sticky;
+  bottom: -1px;
+  background: var(--panel);
+  padding: 14px 0 3px;
+}
+.ci-note,
+.credit,
+.ci-line span {
+  font-size: 12px;
+  color: var(--soft);
+}
+.ci-note svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+.ci-question {
+  color: var(--ink);
+  background: var(--tint);
+  width: fit-content;
+  margin: 18px 0 12px auto;
+  padding: 11px 16px;
+  border-radius: 18px 18px 4px 18px;
+}
+.ci-reply p {
+  white-space: pre-line;
+  color: var(--ink);
+  line-height: 1.65;
+}
+.ci-reply {
+  padding: 12px 6px;
+}
+.ci-totals {
+  margin: 16px 0;
+  padding: 18px 8px;
+  border-radius: 16px;
+  background: var(--bg);
+  text-align: center;
+}
+.ci-totals div {
+  flex: 1;
+  font-size: 12px;
+}
+.ci-totals b {
+  display: block;
+  font:
+    500 26px Fraunces,
+    Georgia,
+    serif;
+}
+.ci-line {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  min-height: 60px;
+}
+.ci-line b {
+  flex: 1;
+}
+.ci-line span {
+  max-width: 35%;
+  text-align: right;
+}
+.ci-line svg {
+  width: 16px;
+  color: var(--gold);
+}
+.ci-detail {
+  margin: 10px 0;
+  width: 100%;
+}
+.ci-option {
+  padding: 16px;
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.ci-option img {
+  height: 125px;
+  width: 100%;
+  object-fit: contain;
+}
+.ci-option button {
+  width: 100%;
+}
+.ci-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 125px;
+  font-size: 12px;
+  color: var(--soft);
+}
+@media (max-width: 390px) {
+  .ci-launch {
+    gap: 0;
+    padding: 2px 4px;
+  }
+  .ci-launch button:first-child {
+    font-size: 13px;
+  }
+  .ci-tabs button {
+    padding: 9px 5px;
+    font-size: 13px;
+  }
+}
+.ci-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 8px;
+  font-size: 13px;
+  line-height: 1.42;
+  margin: 16px 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.ci-fields dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.ci-fields dt {
+  color: var(--soft);
+}
+.ci-body,
+.credit {
+  overflow-wrap: anywhere;
+}
+.credit a {
+  color: var(--gold);
+}

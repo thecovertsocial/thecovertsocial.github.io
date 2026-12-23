@@ -3,7 +3,7 @@ set -eu
 npm run build
 out=$(mktemp -d)
 mkdir "$out/preview" "$out/preview/licenses"
-cp -r public package.json server.js preview.js validation.js projection.js PROGRESS.md FIREBASE.md CATALOG.md COVERAGE.md REGRESSION.md "$out/preview/"
+cp -r public intelligence catalog.js reference.js providers.js INTELLIGENCE.md package.json server.js preview.js validation.js projection.js PROGRESS.md FIREBASE.md CATALOG.md COVERAGE.md REGRESSION.md "$out/preview/"
 for license in node_modules/*/LICENSE* node_modules/@*/*/LICENSE*; do
   if test -f "$license"; then
     name=$(echo "$license" | tr / -)

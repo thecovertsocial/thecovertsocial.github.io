@@ -2,6 +2,10 @@
 
 The accepted baseline was `cd28d6a`. Continue in `v2/` on `covert-social-v2`. The legacy root application remains on its original code. This is a development build, with no live account migration, deployment or Firebase connection. Use synthetic data only. There is no subscription or paid integration in this build.
 
+## Covert Intelligence · 2026-12-23
+
+The [researcher and Concierge handoff](INTELLIGENCE.md) covers the new work based on `59f51ba`, the CC BY 4.0 catalog, coverage, tests and operating limits. The packaged SQLite preview accepts name-only bottles, retains durable owner-scoped research and field evidence, and offers a private local intent classifier. The separate Firebase demo still requires brand. No cloud model is active. The public lookup adapters have synthetic response tests. Use **Redbreast 12** to exercise unattended research and **Four Roses** to exercise review. Recheck live access before claiming external data coverage.
+
 ## Barcode and authentication update
 
 The mobile preview uses a six-character minimum and 256-character maximum, with no composition rules. Both app builds share validation with the SQLite service. Password managers, throttling, persistent sessions and single-use recovery are retained. Choose a longer unique password when possible. No Firebase project policy was edited.
@@ -32,7 +36,7 @@ On another system use the normal npm cache. Set CHROMIUM to your Chromium or Chr
 - `npm test` runs the browser, API, synchronization, offline and recovery suites using ephemeral databases on loopback ports 4189, 4191 and 4195. This includes the full sample and provider contract checks.
 - `npm run test:gallery` runs the camera, layout and accessibility checks and saves screenshots on port 4194. It never seeds a real database. All gallery names, artwork, amounts and ratings illustrate test fixtures.
 - `npm run build:firebase` builds a separate, loopback-only static client. See [Firebase compatibility](FIREBASE.md) for setup, rules and testing.
-- `npm run package` prints the SQLite runtime archive path. No inventory, session, reset code or private key belongs in this archive. The source archive contains the tests, workflow and build instructions.
+- `npm run package` prints the SQLite runtime archive path. No personal inventory, session, reset code or private key belongs in this archive. The source archive contains the tests, workflow and build instructions.
 - [Regression report](REGRESSION.md) records results, explicit limitations and the iPhone checklist. [Catalog and prices](CATALOG.md) records provider evidence and privacy decisions.
 
 ## Design and data
