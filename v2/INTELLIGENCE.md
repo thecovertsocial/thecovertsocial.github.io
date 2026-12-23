@@ -10,6 +10,14 @@ The Node 24 and SQLite preview runs the researcher and Concierge on the private 
 4. Try **Four Roses**. Choose the expression that matches the label, edit manually or set the result aside. Try **Wild Turkey 101** with proof 80 to see a conflict. Saving the review keeps the typed proof and leaves inconsistent ABV blank.
 5. Open Covert Intelligence and ask “What is the proof of Redbreast 12?”, “Compare Redbreast 12 and Four Roses”, “Suggest a tasting flight”, “Explain my estimates” or “How do I share?”. Its answers use the signed-in owner's saved collection. Exact card names work best. It cannot browse the web, change bottles, grant permissions or execute commands.
 
+## Mobile walkthrough
+
+These are captures of one automated run with synthetic accounts at 390 × 844. The test closed the page, checked that there were zero active sessions, restarted the server and waited for the queue to finish before signing back in. The tasting flight includes a second bottle after manual confirmation.
+
+| Name only | Returning after sign-out | Concierge |
+| --- | --- | --- |
+| ![Redbreast 12 entered with no other facts](docs/intelligence/01-name.png) | ![Eight added details with inventory date and citation](docs/intelligence/03-evidence.png) | ![Flight ordered by strength](docs/intelligence/07-flight.png) |
+
 ## What was measured
 
 The repeatable name-only check uses the 36 built-in names from the [40-bottle barcode study](COVERAGE.md). There are 17 high-confidence automatic matches (47.2%), 18 sets of candidates for review (50.0%) and one manual fallback (Canadian Club Whisky). These are deliberately selected reference examples, including the names used to build the join table. Candidate availability does not measure identification accuracy on unseen bottles. An entry with an unrecognized barcode, inconsistent facts, only a homepage, a generic family name or variable release requires review or manual entry.

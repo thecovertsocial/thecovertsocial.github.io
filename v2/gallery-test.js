@@ -1,3 +1,4 @@
+import { waitForServer } from "./test-server.js";
 // Uses an empty isolated server. Generated records and amounts exist only in this test.
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -56,6 +57,7 @@ const server = spawn(process.execPath, ["server.js"], {
 });
 let browser;
 try {
+  await waitForServer(server, url);
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: [

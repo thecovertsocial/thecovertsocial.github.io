@@ -1,3 +1,4 @@
+import { waitForServer } from "./test-server.js";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
@@ -379,6 +380,7 @@ const login = async (p, create = false) => {
 };
 let p;
 try {
+  await waitForServer(server, url);
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: ["--no-sandbox"],
@@ -435,6 +437,8 @@ try {
   await p.waitForSelector("#login");
   await p.close();
   inspect = new DatabaseSync(file, { readOnly: true });
+  // The worker briefly holds an exclusive lock while committing enrichment.
+  inspect.exec("PRAGMA busy_timeout=5000");
   const job = () =>
     inspect.prepare("SELECT status FROM research_jobs").get()?.status;
   assert.equal(inspect.prepare("SELECT count(*) n FROM sessions").get().n, 0);
@@ -443,6 +447,7 @@ try {
   server.kill();
   await exit;
   server = spawnServer();
+  await waitForServer(server, url);
   await waitUntil(() => job() === "ready");
   assert.equal(inspect.prepare("SELECT count(*) n FROM sessions").get().n, 0);
   const saved = JSON.parse(

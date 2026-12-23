@@ -1,3 +1,4 @@
+import { waitForServer } from "./test-server.js";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
@@ -156,6 +157,7 @@ const online = async (p) => {
 };
 let browser;
 try {
+  await waitForServer(server, url);
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: ["--no-sandbox"],
