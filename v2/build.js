@@ -26,7 +26,11 @@ for (const font of ["fraunces", "manrope"])
 await build({
   entryPoints: ["app.js"],
   bundle: true,
-  define: { __FIREBASE__: String(demo) },
+  define: {
+    __FIREBASE__: String(demo),
+    __GIFT_MODE__: '""',
+    __GIFT_PROJECT__: '""',
+  },
   minify: true,
   outfile: root + "/app.js",
   format: "esm",

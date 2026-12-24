@@ -1447,3 +1447,24 @@ label.file {
     box-shadow: 0 34px var(--panel);
   }
 }
+
+.label-help:not(:empty) {
+  background: var(--tint);
+  color: var(--ink);
+  padding: 13px 15px;
+  margin: 6px 0 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.label-help button {
+  width: 100%;
+  margin-top: 8px;
+  text-align: left;
+  white-space: normal;
+}
+@media (display-mode: standalone) {
+  .install {
+    display: none;
+  }
+}

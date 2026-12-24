@@ -1,0 +1,516 @@
+// Integration test using only isolated browser profiles and loopback emulators.
+// Run against a dedicated origin at /gift/ to exercise subpath installation.
+import { createServer } from "node:http";
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { readFileSync, mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { build } from "esbuild";
+import { stagingConfig } from "./gift-config.js";
+import { PNG } from "pngjs";
+
+const root = "http://127.0.0.1:4293/",
+  url = root + "gift/",
+  auth = "http://127.0.0.1:9298/";
+const projectId = "demo-covert-gift",
+  config = {
+    projectId,
+    apiKey: "demo-gift-only",
+    authDomain: "localhost",
+    appId: projectId,
+  };
+const base =
+  "http://127.0.0.1:8398/v1/projects/" +
+  projectId +
+  "/databases/(default)/documents/";
+const headers = { authorization: "Bearer owner" };
+async function docs(path) {
+  const response = await fetch(base + path, { headers });
+  assert.equal(response.status, 200);
+  return (await response.json()).documents || [];
+}
+const dir = mkdtempSync(tmpdir() + "/gift-");
+const email = () => crypto.randomUUID() + "@example.test",
+  pass = "aaaaaa";
+const ownerEmail = email();
+console.log("Synthetic gift screen captures", dir);
+const fake = {
+  projectId: "covert-dev-fixture",
+  appId: "1:10000000:web:aaaaaaaaaa",
+  apiKey: "AIza" + "a".repeat(35),
+};
+assert.equal(stagingConfig(fake).projectId, fake.projectId);
+assert.throws(() => stagingConfig({ ...fake, projectId: "production" }));
+assert.throws(() => stagingConfig({ ...fake, private_key: "unsafe" }));
+for (const f of readdirSync("gift-dist").filter((x) => x.endsWith(".js"))) {
+  const code = readFileSync("gift-dist/" + f, "utf8");
+  assert(
+    !/demo-covert-social|covert-social-d7805|127\.0\.0\.1:(?:8198|9198)|researchGrants|node-llama-cpp/.test(
+      code,
+    ),
+    "Unexpected backend",
+  );
+}
+const manifest = JSON.parse(readFileSync("gift-dist/app.webmanifest"));
+assert.equal(manifest.display, "standalone");
+for (const k of ["scope", "id", "start_url"])
+  assert.equal(new URL(manifest[k], url).href, url);
+for (const [file, w] of [
+  ["apple-touch-icon.png", 180],
+  ["icon-192.png", 192],
+  ["icon.png", 512],
+]) {
+  const png = PNG.sync.read(readFileSync("gift-dist/" + file));
+  assert.equal(png.width, w);
+  assert.equal(png.height, w);
+}
+console.log(
+  "PASS isolated static artifact, configuration guards, app identity and install assets",
+);
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+const errors = [],
+  external = [];
+const act = (p, key) =>
+  p
+    .locator('[data-act="' + key + '"]')
+    .first()
+    .click();
+const fill = (p, k, v) => p.locator('[name="' + k + '"]').fill(v);
+const send = (p, form) =>
+  p.locator("#" + form + " button[type=submit]").click();
+async function mobile(target = url, legacy = false) {
+  const page = await browser.newPage({
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+    isMobile: true,
+    serviceWorkers: legacy ? "block" : "allow",
+    acceptDownloads: true,
+  });
+  page.setDefaultTimeout(18000);
+  page.on("pageerror", (e) => errors.push(e.name));
+  page.on("request", (req) => {
+    const u = new URL(req.url());
+    if (/^https?:$/.test(u.protocol) && u.hostname !== "127.0.0.1")
+      external.push(u.hostname);
+  });
+  page.on("dialog", (d) => d.accept());
+  if (!legacy) await page.goto(target);
+  return page;
+}
+async function capture(p, key) {
+  await p.waitForTimeout(360);
+  assert(
+    await p.evaluate(
+      () =>
+        document.documentElement.scrollWidth <= innerWidth + 1 &&
+        [...document.querySelectorAll("dialog[open]")].every(
+          (d) => d.scrollWidth <= d.clientWidth + 1,
+        ),
+    ),
+    "Overflow " + key,
+  );
+  await p.screenshot({ path: dir + "/" + key + ".png" });
+}
+async function enter(p, mail, register = false, pw = pass) {
+  if (register) await act(p, "register");
+  await fill(p, "email", mail);
+  await fill(p, "password", pw);
+  await send(p, register ? "register" : "login");
+  await p.locator("nav").waitFor();
+}
+async function v1Baseline(page, field, expected) {
+  const deadline = Date.now() + 16000;
+  do {
+    const saved = await page.evaluate(async (field) => {
+      const key =
+        "covert-sync-base:" + localStorage.getItem("covert-sync-owner");
+      const state = new Map(await window.covertInventory.readMeta(key));
+      return state.get("synthetic-001")?.[field];
+    }, field);
+    if (saved === expected) return;
+    await page.waitForTimeout(100);
+  } while (Date.now() < deadline);
+  throw Error("V1 acknowledgement missing for " + field);
+}
+const seed = {
+  id: "synthetic-001",
+  brand: "Example",
+  name: "Cask One",
+  status: "Unopened",
+  qty: "2",
+  notes: "PRIVATE_TEST",
+  price: "12",
+  value: "18",
+  extension: { rack: "keep", tags: ["a", "b"] },
+};
+const oldFile = (f) => readFileSync("../" + f, "utf8");
+// Run the existing V1 UI and sync functions unmodified except for transport,
+// client config and SDK loading. Replace the embedded configuration in memory
+// before serving anything. Neither real Firebase endpoints nor CDN are allowed.
+let legacyServer;
+async function legacyClient() {
+  const p = await mobile(null, true);
+  let code = oldFile("firebase-sync.mjs")
+    .replace("if(navigator.serviceWorker){", "if(false){")
+    .replace(
+      /JSON\.stringify\(\{"apiKey":.*?\},null,2\)/,
+      "JSON.stringify(" + JSON.stringify(config) + ")",
+    )
+    .replace(
+      /const root='https:\/\/www\.gstatic\.com[^;]+;const \[app,a,f\]=.*?;const instance=/,
+      'const [app,a,f]=await Promise.all([import("firebase/app"),import("firebase/auth"),import("firebase/firestore")]);const instance=',
+    )
+    .replace(
+      "store=f.getFirestore(instance);",
+      "a.connectAuthEmulator(auth,'http://127.0.0.1:9298',{disableWarnings:true});store=f.getFirestore(instance);f.connectFirestoreEmulator(store,'127.0.0.1',8398);",
+    );
+  assert(
+    !/covert-social-d7805|AIza|gstatic.com/.test(code) &&
+      code.includes("connectFirestoreEmulator"),
+  );
+  const legacy = (
+    await build({
+      stdin: {
+        contents: code,
+        resolveDir: new URL("..", import.meta.url).pathname,
+      },
+      nodePaths: [process.cwd() + "/node_modules"],
+      bundle: true,
+      format: "esm",
+      write: false,
+    })
+  ).outputFiles[0].text;
+  const html = oldFile("index.html");
+  assert(!/covert-social-d7805|AIza/.test(html));
+  legacyServer = createServer((req, res) => {
+    if (req.url === "/") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end(html);
+    } else if (req.url === "/firebase-sync.mjs") {
+      res.writeHead(200, { "Content-Type": "text/javascript" });
+      res.end(legacy);
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  await new Promise((resolve) => legacyServer.listen(0, "127.0.0.1", resolve));
+  await p.route(
+    (u) => u.hostname !== "127.0.0.1",
+    (route) => route.abort(),
+  );
+  await p.goto("http://127.0.0.1:" + legacyServer.address().port + "/");
+  await p.waitForFunction(
+    () =>
+      window.covertInventory &&
+      document
+        .querySelector("#firebaseConfig")
+        .value.includes("demo-covert-gift"),
+  );
+  await p.evaluate(
+    async ({ seed, ownerEmail, pass }) => {
+      await window.covertInventory.apply([seed], []);
+      document.querySelector("#syncStatus").closest("details").open = true;
+      document.querySelector("#syncEmail").value = ownerEmail;
+      document.querySelector("#syncPassword").value = pass;
+      document.querySelector("#syncCreate").click();
+    },
+    { seed, ownerEmail, pass },
+  );
+  await p.waitForFunction(() =>
+    document.querySelector("#syncStatus").textContent.includes("Signed in"),
+  );
+  await p.click("#syncNow");
+  await p.waitForFunction(() =>
+    document.querySelector("#syncStatus").textContent.includes("Up to date"),
+  );
+  await p.evaluate(() => document.querySelector("#guestPublish").click());
+  await p.waitForFunction(() =>
+    document.querySelector("#guestLink").value.includes("#"),
+  );
+  return p;
+}
+const screenshotOnFailure = async () => {
+  for (const ctx of browser.contexts())
+    for (const p of ctx.pages()) {
+      const summary = await p.evaluate(() => [
+        document.querySelector("h1")?.textContent,
+        document.querySelector("dialog[open] h2")?.textContent,
+        document.querySelector("[role=alert],.warning")?.textContent,
+        document.querySelector("#syncStatus")?.textContent,
+        document.querySelector("#label-help")?.textContent,
+      ]);
+      console.error(
+        JSON.stringify(summary).replace(
+          /[\w.-]+@example.test|[a-f\d]{40,}/gi,
+          "[redacted]",
+        ),
+      );
+    }
+};
+try {
+  const old = await legacyClient();
+  const oldLink = await old.inputValue("#guestLink");
+  const token = new URL(oldLink).hash.slice(1);
+  const uid = (
+    await (
+      await fetch(
+        auth +
+          "identitytoolkit.googleapis.com/v1/projects/" +
+          projectId +
+          "/accounts:batchGet",
+        { headers },
+      )
+    ).json()
+  ).users.find((r) => r.email === ownerEmail).localId;
+  const path = "users/" + uid + "/bottles";
+  const before = await docs(path);
+  assert.equal(before.length, 1);
+  const p = await mobile();
+  await enter(p, ownerEmail);
+  await p.locator("article").waitFor();
+  await p.reload();
+  await p.locator("article").waitFor();
+  assert.deepEqual(await docs(path), before);
+  assert.deepEqual(await docs("users/" + uid + "/research"), []);
+  assert.equal(
+    await p.locator('[data-act="research"],[data-act="ask"]').count(),
+    0,
+  );
+  await capture(p, "existing");
+  console.log(
+    "PASS V1 account and bottle open in V2, persisted session, zero load writes or research requests",
+  );
+  const g = await mobile(url + "guest.html#" + token);
+  await g.locator("article").waitFor();
+  await act(g, "view:0");
+  assert(
+    !/PRIVATE_TEST|Purchase price|Estimated value|Edit bottle/.test(
+      await g.locator("dialog").innerText(),
+    ),
+  );
+  assert.equal(await g.locator("nav").count(), 0);
+  await act(g, "close");
+  await act(p, "fav:0");
+  await p.locator(".liked").waitFor();
+  const changed = (await docs(path))[0].fields.record.mapValue.fields;
+  assert.equal(changed.extension.mapValue.fields.rack.stringValue, "keep");
+  await old.click("#syncNow");
+  // A local V1 render happens before its synchronization baseline commits.
+  // Wait for the same durable acknowledgement a second device depends on.
+  await v1Baseline(old, "favorite", true);
+  await old.evaluate(async () => {
+    const rows = await window.covertInventory.snapshot();
+    await window.covertInventory.apply([{ ...rows[0], qty: "4" }], rows);
+    document.querySelector("#syncNow").click();
+  });
+  await v1Baseline(old, "qty", "4");
+  assert.equal(
+    (await docs(path))[0].fields.record.mapValue.fields.qty.stringValue,
+    "4",
+  );
+  await p.bringToFront();
+  await p.locator("article").filter({ hasText: "× 4" }).waitFor();
+  console.log(
+    "PASS original V1 client reads V2 edit, extension fields retained, V1 quantity arrives through live sync",
+  );
+  await act(p, "Add bottle");
+  await fill(p, "name", "Redbreast 12");
+  await p.waitForFunction(
+    () =>
+      document.querySelector('[name="distillery"]').value ===
+      "Midleton Distillery",
+  );
+  assert.equal(await p.inputValue('[name="proof"]'), "80");
+  assert.equal(await p.inputValue('[name="size"]'), "");
+  await capture(p, "label");
+  await fill(p, "name", "Four Roses");
+  await p.locator("#label-help button").first().waitFor();
+  assert.equal(await p.inputValue('[name="brand"]'), "");
+  await fill(p, "brand", "My own brand");
+  await fill(p, "name", "Redbreast 12");
+  await p.waitForTimeout(650);
+  assert.equal(await p.inputValue('[name="brand"]'), "My own brand");
+  await act(p, "close");
+  await act(p, "Add bottle");
+  await fill(p, "barcode", "080244009236");
+  await p.waitForFunction(
+    () =>
+      document.querySelector("#editor [name=name]").value ===
+      "Buffalo Trace Bourbon",
+  );
+  assert.equal(await p.inputValue('[name="size"]'), "750");
+  await send(p, "editor");
+  await p.locator("article").nth(1).waitFor();
+  assert.equal((await docs(path)).length, 2);
+  console.log(
+    "PASS on-device exact name, ambiguity, preserved manual correction and barcode fill",
+  );
+  await act(p, "Settings");
+  await act(p, "guestLink:" + token);
+  assert.equal(
+    await p.inputValue("dialog textarea"),
+    url + "guest.html#" + token,
+  );
+  await act(p, "close");
+  await send(p, "guest");
+  await p.locator("dialog textarea").waitFor();
+  assert.equal(
+    await p.inputValue("dialog textarea"),
+    url + "guest.html#" + token,
+  );
+  await act(p, "close");
+  await g.reload();
+  await g.locator("article").nth(1).waitFor();
+  const snapshot = (await docs("guestViews")).find((d) =>
+    d.name.endsWith("/" + token),
+  );
+  assert.deepEqual(Object.keys(snapshot.fields).sort(), [
+    "owner",
+    "rows",
+    "updated",
+  ]);
+  assert(!JSON.stringify(snapshot).includes("PRIVATE_TEST"));
+  const issue = async () => {
+    await act(p, "invite");
+    const link = await p.inputValue("dialog textarea");
+    await act(p, "close");
+    return link;
+  };
+  const first = await issue(),
+    second = await issue();
+  assert.notEqual(first, second);
+  const active = (await docs("invites")).filter(
+    (x) => x.fields.owner.stringValue === uid,
+  );
+  assert.equal(active.length, 2);
+  assert(
+    active.every(
+      (x) =>
+        Number(x.fields.expires.integerValue) > Date.now() + 6.9 * 86400000,
+    ),
+  );
+  const m = await mobile();
+  await enter(m, email(), true);
+  await m.goto(first);
+  await send(m, "join");
+  await m.locator("article").nth(1).waitFor();
+  await m.reload();
+  await m.locator("article").nth(1).waitFor();
+  await act(m, "Settings");
+  assert.equal(await m.locator('[data-act="invite"],#join').count(), 0);
+  await send(m, "guest");
+  await m.locator("dialog textarea").waitFor();
+  assert.equal(
+    await m.inputValue("dialog textarea"),
+    url + "guest.html#" + token,
+  );
+  await act(m, "close");
+  await p.evaluate(() =>
+    document.querySelector('[data-act="refresh"]').click(),
+  );
+  await p.locator('[data-act^="revoke:member:"]').waitFor();
+  await p.locator('[data-act^="revoke:member:"]').click();
+  await m.getByText("Collection access unavailable").waitFor();
+  assert.equal(await m.locator("article").count(), 0);
+  await act(p, "revoke:guest:" + token);
+  await p.locator('[data-act^="guestLink:"]').waitFor({ state: "detached" });
+  await g.reload();
+  await g.getByText(/Showcase unavailable/).waitFor();
+  console.log(
+    "PASS stable guest URL, three-key snapshot, privacy, manager publish, seven-day concurrent invitations and revocations",
+  );
+  await act(p, "trust");
+  await p.getByTitle("Remove offline copy").waitFor();
+  await act(p, "Collection");
+  await p.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await p.context().setOffline(true);
+  await p.reload();
+  await p.locator("article").first().waitFor();
+  await act(p, "Add bottle");
+  await fill(p, "name", "Redbreast 12");
+  await p.waitForFunction(
+    () =>
+      document.querySelector('[name="distillery"]').value ===
+      "Midleton Distillery",
+  );
+  await send(p, "editor");
+  await p.locator("article").nth(2).waitFor();
+  await p.reload();
+  await p.locator("article").nth(2).waitFor();
+  await p.context().setOffline(false);
+  await p.waitForFunction(() => !document.querySelector(".syncState"));
+  assert.equal((await docs(path)).length, 3);
+  await act(p, "Settings");
+  const download = p.waitForEvent("download");
+  await act(p, "backup");
+  const data = JSON.parse(readFileSync(await (await download).path()));
+  assert.equal(data.find((x) => x.id === seed.id).extension.rack, "keep");
+  await act(p, "Collection");
+  await p
+    .locator("article")
+    .filter({ hasText: "Cask One" })
+    .locator("button")
+    .first()
+    .click();
+  const del = await p.locator('[data-act^="delete:"]').getAttribute("data-act");
+  await act(p, del);
+  await p.locator("dialog").waitFor({ state: "hidden" });
+  const tomb = (await docs(path)).find((d) => d.name.endsWith("/" + seed.id));
+  assert.equal(tomb.fields.record.mapValue.fields.deleted.booleanValue, true);
+  await act(p, "Settings");
+  await p.setInputFiles("#restore", {
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(data)),
+  });
+  await p.getByText(/contains a deleted bottle/).waitFor();
+  assert.equal(
+    (await docs(path)).find((d) => d.name === tomb.name).updateTime,
+    tomb.updateTime,
+  );
+  console.log(
+    "PASS scoped PWA offline restart, offline catalog, queued reconnect, JSON backup and stale tombstone rejection",
+  );
+  await act(p, "logout");
+  await p.locator("#login").waitFor();
+  await act(p, "reset");
+  await fill(p, "email", ownerEmail);
+  await send(p, "reset");
+  await p.locator("#login").waitFor();
+  const codes = await (
+    await fetch(auth + "emulator/v1/projects/" + projectId + "/oobCodes")
+  ).json();
+  const oobCode = codes.oobCodes.find((x) => x.email === ownerEmail).oobCode;
+  const reset = () =>
+    fetch(
+      auth +
+        "identitytoolkit.googleapis.com/v1/accounts:resetPassword?key=demo-gift-only",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ oobCode, newPassword: "bbbbbb" }),
+      },
+    );
+  assert.equal((await reset()).status, 200);
+  assert.equal((await reset()).status, 400);
+  await enter(p, ownerEmail, false, "bbbbbb");
+  await p.locator("article").nth(1).waitFor();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(external, []);
+  console.log(
+    "PASS reset and replay rejection, restored login and no external browser requests",
+  );
+} catch (e) {
+  await screenshotOnFailure();
+  throw e;
+} finally {
+  await browser.close();
+  legacyServer?.close();
+}

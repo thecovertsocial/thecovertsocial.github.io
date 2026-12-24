@@ -32,7 +32,7 @@ const labelsByState = {
   ready: "Checked",
   dismissed: "Set aside",
 };
-const attribution =
+export const attribution =
   '<p class="credit">Adapted from <a href="https://github.com/the-remade-agency/global-spirits-inventory" target="_blank" rel="noreferrer">Global Spirits Inventory</a> by E. Pace, The Remade Agency · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></p>';
 export function intelligenceUI({
   researchOnly = false,

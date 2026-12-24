@@ -13,3 +13,7 @@ firebase-dist/
 public/label-*
 public/eng.traineddata.gz
 firebase-export-*
+gift-dist/
+gift-staging/
+.gift-build-*/
+firebase-web.json

@@ -62,3 +62,6 @@ jobs:
           web=$!
           trap 'kill "$web"' EXIT
           npx -y firebase-tools@15.14.0 emulators:exec --project demo-covert-social --only auth,firestore "node --import ./test-diagnostics.js firebase-test.js && node --import ./test-diagnostics.js firebase-worker-test.js"
+      - name: Check the gift PWA and original V1 client together on isolated Firebase
+        if: ${{ !cancelled() }}
+        run: sh gift-check.sh

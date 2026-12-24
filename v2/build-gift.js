@@ -1,0 +1,131 @@
+import { build } from "esbuild";
+import {
+  mkdirSync,
+  copyFileSync,
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  mkdtempSync,
+  renameSync,
+  existsSync,
+} from "node:fs";
+import { createHash } from "node:crypto";
+import { PNG } from "pngjs";
+import { stagingConfig } from "./gift-config.js";
+import { verifyCatalog } from "./intelligence/research.js";
+const staging = process.argv.includes("--staging");
+const config = staging
+  ? stagingConfig(JSON.parse(readFileSync(process.env.GIFT_WEB_CONFIG, "utf8")))
+  : null;
+const root = mkdtempSync(".gift-build-"),
+  target = staging ? "gift-staging" : "gift-dist";
+const name = staging ? "staging" : "emulator";
+const project = config?.projectId || "demo-covert-gift";
+const path = (f) => root + "/" + f;
+const write = (f, val) => writeFileSync(path(f), val);
+const copy = (source, file) => copyFileSync(source, path(file));
+if (staging) write("firebase-web.json", JSON.stringify(config));
+const html = readFileSync("public/index.html", "utf8")
+  .replaceAll('href="/', 'href="./')
+  .replace('src="/app', 'src="./app')
+  .replace(
+    '<meta charset="utf-8" />',
+    '<meta charset="utf-8" />\n<meta name="referrer" content="no-referrer"><meta name="apple-mobile-web-app-title" content="Covert Social"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">',
+  )
+  .replace(
+    'rel="apple-touch-icon" href="./icon.png"',
+    'rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png"',
+  );
+write("index.html", html);
+write("guest.html", html);
+const manifest = JSON.parse(readFileSync("public/app.webmanifest"));
+Object.assign(manifest, {
+  scope: "./",
+  start_url: "./",
+  id: "./",
+  description: "A private spirits collection.",
+});
+const src = PNG.sync.read(readFileSync("public/icon.png"));
+for (const size of [180, 192, 512]) {
+  const png = new PNG({ width: size, height: size });
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const at =
+        4 *
+        (Math.floor((y * src.height) / size) * src.width +
+          Math.floor((x * src.width) / size));
+      png.data.writeUInt32BE(src.data.readUInt32BE(at), 4 * (y * size + x));
+    }
+  write(
+    size === 180
+      ? "apple-touch-icon.png"
+      : size === 192
+        ? "icon-192.png"
+        : "icon.png",
+    PNG.sync.write(png),
+  );
+}
+manifest.icons = [
+  { src: "./icon-192.png", sizes: "192x192", type: "image/png" },
+  { src: "./icon.png", sizes: "512x512", type: "image/png" },
+];
+for (const file of ["manifest.webmanifest", "app.webmanifest"])
+  write(file, JSON.stringify(manifest));
+for (const file of ["style.css", "lounge.webp"]) copy("public/" + file, file);
+for (const font of ["manrope", "fraunces"])
+  copy(
+    "node_modules/@fontsource-variable/" +
+      font +
+      "/files/" +
+      font +
+      "-latin-wght-normal.woff2",
+    font + ".woff2",
+  );
+for (const [out, source] of Object.entries({
+  "label-worker.js": "tesseract.js/dist/worker.min.js",
+  "label-core.js": "tesseract.js-core/tesseract-core-lstm.wasm.js",
+  "eng.traineddata.gz":
+    "@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz",
+}))
+  copy("node_modules/" + source, out);
+write("catalog.bin", verifyCatalog());
+await build({
+  entryPoints: { app: "app.js", "gift-labels": "gift-labels.js" },
+  bundle: true,
+  outdir: root,
+  format: "esm",
+  target: "safari16.4",
+  minify: true,
+  splitting: true,
+  chunkNames: "module-[hash]",
+  define: {
+    __GIFT_MODE__: JSON.stringify(name),
+    __FIREBASE__: "true",
+    __GIFT_PROJECT__: JSON.stringify(project),
+  },
+});
+const files = [
+  "./",
+  ...readdirSync(root)
+    .sort()
+    .map((f) => "./" + f),
+];
+const worker = readFileSync("gift-sw.js", "utf8");
+const hash = createHash("sha256").update(worker);
+for (const file of files.slice(1))
+  hash.update(file).update(readFileSync(path(file)));
+const revision = hash.digest("hex").slice(0, 20);
+write(
+  "sw.js",
+  "const revision=" +
+    JSON.stringify(revision) +
+    ",files=" +
+    JSON.stringify(files) +
+    ";\n" +
+    worker,
+);
+// Replace only generated output. Partial builds are never served as a release.
+if (existsSync(target))
+  renameSync(target, mkdtempSync(".gift-build-") + "/previous");
+renameSync(root, target);
+console.log("Built", name, target, "revision", revision);

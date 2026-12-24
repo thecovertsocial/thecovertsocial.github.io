@@ -7,10 +7,10 @@ export async function recognize(photo) {
   try {
     const run = async () => {
       worker = await createWorker("eng", 1, {
-        workerPath: "/label-worker.js",
+        workerPath: new URL("./label-worker.js", location.href).href,
         workerBlobURL: false,
-        corePath: "/label-core.js",
-        langPath: location.origin,
+        corePath: new URL("./label-core.js", location.href).href,
+        langPath: new URL("./", location.href).href.slice(0, -1),
         cacheMethod: "none",
         errorHandler: () => {},
       });

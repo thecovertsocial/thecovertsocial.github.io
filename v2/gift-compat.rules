@@ -1,0 +1,76 @@
+// Emulator-only contract fixture inferred from the V1 clients and coordinator
+// findings. Never install these on a live database. Unknown record fields are
+// tolerated to exercise lossless round trips. No research or invitation pointers.
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function mine(uid) { return request.auth != null && request.auth.uid == uid; }
+  function code(c) { return c is string && c.matches('^[a-f0-9]{48}$'); }
+  function manage(owner) {
+   return mine(owner) || (request.auth != null &&
+    get(/databases/$(database)/documents/users/$(owner)/members/$(request.auth.uid)).data.role == 'manager');
+  }
+  function bottle(id) {
+   let b=request.resource.data.record;
+   return request.resource.data.keys().hasOnly(['record']) && b is map && b.id==id &&
+    ((b.keys().hasOnly(['id','deleted']) && b.deleted==true) ||
+     (!('deleted' in b) && b.brand is string && b.brand.size()>0 && b.name is string && b.name.size()>0));
+  }
+  function claims(owner,uid,c) {
+   let path=/databases/$(database)/documents/invites/$(c);
+   let before=get(path).data;
+   return mine(uid) && owner!=uid && code(c) && before.owner==owner &&
+    before.usedBy=='' && before.expires>request.time.toMillis() &&
+    getAfter(path).data.usedBy==uid;
+  }
+  function consumed(c) {
+   let owner=resource.data.owner;
+   let uid=request.auth.uid;
+   let link=getAfter(/databases/$(database)/documents/users/$(uid)/shared/current).data;
+   let member=getAfter(/databases/$(database)/documents/users/$(owner)/members/$(uid)).data;
+   return claims(owner,uid,c) && link.owner==owner && link.code==c &&
+    member.code==c && member.role=='manager';
+  }
+  match /users/{owner}/bottles/{id} {
+   allow read: if manage(owner);
+   allow create: if manage(owner) && bottle(id) && !('deleted' in request.resource.data.record);
+   allow update: if manage(owner) && bottle(id) && !('deleted' in resource.data.record);
+  }
+  match /users/{owner}/members/{uid} {
+   allow get: if mine(owner)||mine(uid);
+   allow list,delete: if mine(owner);
+   allow create: if request.resource.data.keys().hasOnly(['role','code']) &&
+    request.resource.data.role=='manager' && claims(owner,uid,request.resource.data.code);
+  }
+  match /users/{uid}/shared/current {
+   allow get: if mine(uid);
+   allow create: if request.resource.data.keys().hasOnly(['owner','code']) &&
+    claims(request.resource.data.owner,uid,request.resource.data.code);
+  }
+  match /invites/{id} {
+   allow get: if request.auth!=null && code(id);
+   allow create: if code(id) && request.resource.data.keys().hasOnly(['owner','expires','usedBy']) &&
+    mine(request.resource.data.owner) && request.resource.data.usedBy=='' &&
+    request.resource.data.expires is int && request.resource.data.expires>request.time.toMillis() &&
+    request.resource.data.expires<=request.time.toMillis()+604860000;
+   allow update: if request.auth!=null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy']) && consumed(id);
+  }
+  match /users/{owner}/guest/current {
+   allow get,delete: if manage(owner);
+   allow create,update: if manage(owner) && request.resource.data.keys().hasOnly(['token']) &&
+    code(request.resource.data.token) && (resource==null || resource.data.token==request.resource.data.token);
+  }
+  function snapshot(token) {
+   let d=request.resource.data;
+   return code(token) && d.keys().hasOnly(['owner','rows','updated']) &&
+    d.rows is list && d.updated is int && manage(d.owner) &&
+    getAfter(/databases/$(database)/documents/users/$(d.owner)/guest/current).data.token==token;
+  }
+  match /guestViews/{token} {
+   allow get: if code(token);
+   allow create: if snapshot(token);
+   allow update: if resource.data.owner==request.resource.data.owner && snapshot(token);
+   allow delete: if manage(resource.data.owner);
+  }
+ }
+}

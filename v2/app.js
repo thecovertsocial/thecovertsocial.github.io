@@ -1,4 +1,5 @@
-import { intelligenceUI } from "./intelligence/ui.js";
+import { attachCatalog } from "./gift-editor.js";
+import { intelligenceUI, attribution } from "./intelligence/ui.js";
 import { bottleArt } from "./illustration.js";
 import { recognize, labelHints } from "./recognize.js";
 import { reference } from "./reference.js";
@@ -37,8 +38,7 @@ import {
 } from "lucide";
 import { get, set, del, update } from "idb-keyval";
 import qr from "qrcode";
-import writeBook from "write-excel-file/browser";
-import readBook from "read-excel-file/browser";
+
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import {
   parseCatalog,
@@ -82,6 +82,18 @@ const money = (n) =>
     maximumFractionDigits: 2,
   });
 const brand = `<div class="brand"><span>${icon(Wine)}</span>Covert Social</div>`;
+const gift = !!__GIFT_MODE__;
+const namespace = gift
+  ? __GIFT_PROJECT__
+  : __FIREBASE__
+    ? "firebase-demo"
+    : "preview";
+const prefsKey = gift ? "gift-prefs:" + namespace : "csPrefs";
+const catalogKey = (uid) =>
+  gift ? "gift-catalog:" + namespace + ":" + uid : "catalog:" + uid;
+const legacyGuest = gift && location.pathname.endsWith("/guest.html");
+const guestCode = () =>
+  legacyGuest ? location.hash.slice(1) : location.hash.slice(7);
 let timer,
   stream,
   state = {},
@@ -92,7 +104,7 @@ let timer,
   order = "Recently added",
   locationFilter = "",
   min = "",
-  prefs = JSON.parse(localStorage.csPrefs || "{}"),
+  prefs = JSON.parse(localStorage[prefsKey] || "{}"),
   draft,
   comp = [],
   blind,
@@ -102,7 +114,7 @@ let timer,
 const themes = ["System", "Light", "Dark"];
 function theme() {
   document.documentElement.dataset.mode = prefs.mode || "System";
-  localStorage.csPrefs = JSON.stringify(prefs);
+  localStorage[prefsKey] = JSON.stringify(prefs);
 }
 theme();
 function toast(s) {
@@ -127,11 +139,16 @@ function show(title, html) {
   modal.scrollTop = 0;
 }
 async function api(path, body = {}) {
-  if (__FIREBASE__)
-    return (await import("./firebase-demo.js")).request(path, {
+  if (__FIREBASE__) {
+    const adapter = __GIFT_MODE__
+      ? await import("./firebase-gift.js")
+      : await import("./firebase-demo.js");
+    return adapter.request(path, {
       ...body,
       actor: state.me,
+      trusted: prefs.trusted,
     });
+  }
   const { base, ...data } = body;
   const r = await fetch("/" + path, {
     signal: AbortSignal.timeout(20000),
@@ -143,7 +160,7 @@ async function api(path, body = {}) {
   if (!r.ok) throw Object.assign(Error(x.error), { status: r.status });
   return x;
 }
-const namespace = __FIREBASE__ ? "firebase-demo" : "preview";
+
 const shelfKey = (uid) => "cs2:" + namespace + ":" + uid;
 const trusted = () =>
   state.me && state.owner === state.me && prefs.trusted === state.me && !guest;
@@ -287,7 +304,7 @@ async function load(owner, auto = false) {
   if (next.owner !== prior.owner) {
     comp = [];
     blind = null;
-    references = (await get("catalog:" + next.me).catch(() => [])) || [];
+    references = (await get(catalogKey(next.me)).catch(() => [])) || [];
   }
   const pending =
     prior.owner === next.owner && prior.me === next.me && prior.pending
@@ -330,10 +347,10 @@ async function load(owner, auto = false) {
   }
 }
 async function start() {
-  if (location.hash.startsWith("#guest=")) {
+  if (legacyGuest || location.hash.startsWith("#guest=")) {
     guest = true;
     try {
-      state = await api("guest", { code: location.hash.slice(7) });
+      state = await api("guest", { code: guestCode() });
       render();
     } catch {
       app.innerHTML =
@@ -350,10 +367,18 @@ async function start() {
       if (copy && copy.me === prefs.trusted && copy.me === copy.owner) {
         state = copy;
         offline = true;
-        references = (await get("catalog:" + copy.me).catch(() => [])) || [];
+        references = (await get(catalogKey(copy.me)).catch(() => [])) || [];
         render();
         return;
       }
+    }
+    if (gift && e.status === 403) {
+      app.innerHTML =
+        brand +
+        "<h1>Collection access unavailable</h1><p>Check with the collection owner. Your account remains separate.</p>" +
+        btn("logout", "Sign out") +
+        btn("retry", "Try again");
+      return;
     }
     if (e.status === 401) {
       delete prefs.trusted;
@@ -378,6 +403,10 @@ function isNetwork(e) {
   );
 }
 async function save(rows) {
+  if (gift && rows.some((row) => !row.brand?.trim()))
+    throw Error(
+      "Add a brand for each bottle to keep your collection compatible.",
+    );
   if (!validInventory(rows) || new Blob([JSON.stringify(rows)]).size > 31000000)
     throw Error(
       "Check record IDs, names, brands, quantities, amounts, photos and the 31 MB limit.",
@@ -432,7 +461,7 @@ function auth(action) {
   if (__FIREBASE__ && action === "reset") {
     app.innerHTML =
       brand +
-      '<section class="auth"><form id="reset"><h1>Reset password</h1><p>Request a secure email reset link. The local emulator captures it without sending mail.</p>' +
+      `<section class="auth"><form id="reset"><h1>Reset password</h1><p>Request a secure email reset link.${__GIFT_MODE__ === "staging" ? "" : " The local emulator captures it without sending mail."}</p>` +
       field(
         "email",
         "Email address",
@@ -480,7 +509,7 @@ function render() {
   const navHTML = guest
     ? ""
     : `<nav>${nav.map(([p, i]) => btn(p, p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
-  app.innerHTML = `${__FIREBASE__ ? "<small>Local emulators · synthetic data only</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
+  app.innerHTML = `${__FIREBASE__ ? "<small>" + (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
  ${review || state.pending || offline ? `<div role="status" class="syncState">${offline ? "Offline · " : ""}${review ? "Changes need review" : state.pending ? "Edits saved locally · awaiting sync" : trusted() ? "Editing on this device" : "Read only"} ${btn("refresh", review ? "Review" : "Sync now", RefreshCw)}</div>` : ""}
  ${!guest && !mine ? `<p>Managing ${esc(state.owner)}</p>` : ""}
  <section class="content">${
@@ -681,7 +710,9 @@ const input = (k) =>
         ? "date"
         : "text",
     {
-      brand: 'maxlength="180" placeholder="Optional"',
+      brand: gift
+        ? 'maxlength="180" placeholder="From label or catalog"'
+        : 'maxlength="180" placeholder="Optional"',
       name: 'required maxlength="180"',
       status: 'required list="statuses"',
       category: 'list="types"',
@@ -707,7 +738,7 @@ function edit(x) {
     `<form id="editor">
  <div class="actions capture">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
  <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. Search by name or barcode offline. Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
- ${input("name")}${!x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
+ ${input("name")}${gift ? '<div id="label-help" class="label-help" aria-live="polite"></div>' : ""}${!gift && !x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
  <div class="pair">${fields("brand category status qty")}</div>
  <datalist id="types">${opts(types)}</datalist><datalist id="statuses">${opts([...statuses, ...state.rows.map((x) => x.status)])}</datalist>
  <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${input("mashBill")}${input("source")}</details>
@@ -722,6 +753,7 @@ function edit(x) {
   $("#editor").elements.namedItem("name").oninput = (e) =>
     suggest(e.target.value);
   const form = $("#editor");
+  if (__GIFT_MODE__) attachCatalog(form, !x, () => showPrices(form));
   form.elements.barcode.oninput = (e) => {
     suggest(e.target.value);
     showPrices(form);
@@ -769,6 +801,7 @@ async function identify(code, external = false) {
   if (!form) return;
   code = code.trim();
   form.elements.barcode.value = code;
+  if (gift) form.dispatchEvent(new Event("gift:barcode"));
   showPrices(form);
   suggest(code);
   if (matches.length && !external && !prefs.external) return;
@@ -1024,24 +1057,33 @@ function view(i) {
 }
 function settings() {
   const mine = state.owner === state.me;
-  return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
+  return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
  ${btn("values", prefs.hideValue ? "Show card values" : "Hide card values")}</section>
- <section><h2>Local catalog</h2>${!__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
+ ${gift ? '<section class="install"><h2>Keep Covert Social close</h2><p>On iPhone, open this site in Safari, tap Share, then Add to Home Screen. Choose Open as Web App if offered.</p><p>Enable offline access below only on a private device. Keep a backup before clearing browser data.</p></section>' : ""}
+ <section><h2>Local catalog</h2>${gift ? "<p>On-device matching checks 12,473 spirits while you enter a name. Review suggestions before saving.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
  <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel contains bottle fields only.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
  ${mine ? `<p>Edit offline on this private device. Your unencrypted copy syncs on reconnect. Sync before signing out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
- <section><h2>Shared collections</h2><form id="join">${field("code", "Manager invitation code", "", "text", "required")}${submit("Join collection")}</form>
- ${mine ? `<p>Managers can read, export and edit the entire collection. Single-use invitations expire in 24 hours. ${__FIREBASE__ ? "New invitations replace previous unused codes." : ""}</p>${btn("invite", "Invite manager", Plus)}` : ""}</section>
- ${mine ? `<section><h2>Guest showcase</h2><p>Anyone with the link can view bottle details for 30 days. ${__FIREBASE__ ? "Publishing replaces the previous snapshot and link." : ""} Choose extra fields to share. Photos may reveal private details.</p><form id="guest">${["photo", "price", "value", "notes", "qty", "finished"].map((k) => `<label class="check"><input type="checkbox" name="${k}">${labels[k] || k}</label>`).join("")}${submit("Create guest link")}</form></section><section><h2>Access</h2>${state.links.map((x) => `<div class="row">${esc(x.member || x.kind + " · " + x.id.slice(0, 6))}${btn("revoke:" + x.id, "Revoke")}</div>`).join("") || "<p>No active sharing.</p>"}</section>` : ""}</div>`;
+ <section><h2>Shared collections</h2>${gift && !mine ? "<p>You manage this collection. Only its owner can invite or remove managers.</p>" : gift && state.rows.length ? "<p>Joining another collection requires an empty, unlinked personal collection.</p>" : `<form id="join">${field("code", "Manager invitation code", "", "text", "required")}${submit("Join collection")}</form>`}
+ ${mine ? `<p>Managers can read, export and edit the entire collection. Single-use invitations expire in ${gift ? "seven days. Each code works independently." : "24 hours."} ${__FIREBASE__ && !gift ? "New invitations replace previous unused codes." : ""}</p>${btn("invite", "Invite manager", Plus)}` : ""}</section>
+ ${mine || gift ? `<section><h2>Guest showcase</h2><p>Anyone with the link can view bottle details ${gift ? "until you revoke it. Publishing updates the existing link." : "for 30 days."} ${__FIREBASE__ && !gift ? "Publishing replaces the previous snapshot and link." : ""} Choose extra fields to share. Photos may reveal private details.</p><form id="guest">${["photo", "price", "value", "notes", "qty", "finished"].map((k) => `<label class="check"><input type="checkbox" name="${k}">${labels[k] || k}</label>`).join("")}${submit("Create guest link")}</form></section><section><h2>Access</h2>${state.links.map((x) => `<div class="row">${esc(x.member || x.kind + " · " + x.id.slice(0, 6))}${gift && x.kind === "guest" ? btn("guestLink:" + x.id.slice(6), "View link", Share2) : ""}${btn("revoke:" + x.id, "Revoke")}</div>`).join("") || "<p>No active sharing.</p>"}</section>` : ""}</div>`;
 }
 
 const replace = (i, x) => save(state.rows.map((r, j) => (i === j ? x : r)));
 async function link(kind, options) {
-  const { code } = await api("link", { kind, options });
-  const url = location.origin + "/#" + kind + "=" + code;
-  await load();
+  const { code } = await api("link", { kind, options, owner: state.owner });
+  await load(state.owner);
+  return showLink(kind, code);
+}
+async function showLink(kind, code) {
+  const url = gift
+    ? new URL(
+        kind === "guest" ? "./guest.html#" + code : "./#invite=" + code,
+        location.href,
+      ).href
+    : location.origin + "/#" + kind + "=" + code;
   show(
     kind === "guest" ? "Guest link" : "Manager invitation",
-    `<img class="qr" alt="Sharing QR code" src="${await qr.toDataURL(url)}"><p>Save this now. The code is shown only once.</p><textarea readonly aria-label="Sharing link">${url}</textarea>${btn("copy", "Copy link", Share2)}<p>Code · ${code}</p>`,
+    `<img class="qr" alt="Sharing QR code" src="${await qr.toDataURL(url)}"><p>${gift && kind === "guest" ? "This link stays the same until revoked." : "Save this now. The code is shown only once."}</p><textarea readonly aria-label="Sharing link">${url}</textarea>${btn("copy", "Copy link", Share2)}<p>Code · ${code}</p>`,
   );
 }
 async function formSubmit(id, v) {
@@ -1080,6 +1122,10 @@ async function formSubmit(id, v) {
       status: v.status.trim(),
       history: [...(draft.history || [])],
     };
+    if (gift && !x.brand) {
+      $("#editor").elements.brand.focus();
+      throw Error("Choose a matching label or enter the brand before saving.");
+    }
     if (!x.name || !x.status) throw Error("Name and status are required.");
     if (x.status === "Finished") x.qty = "0";
     else if (+x.qty === 0) x.qty = "1";
@@ -1154,7 +1200,8 @@ async function formSubmit(id, v) {
     );
   else if (id === "join") {
     const { owner } = await api("join", {
-      code: v.code.trim().split("=").pop(),
+      code: v.code.trim().split("=").pop().toLowerCase(),
+      ...(gift ? { local: state.rows } : {}),
     });
     close();
     historyClear();
@@ -1165,7 +1212,7 @@ async function formSubmit(id, v) {
   }
 }
 function historyClear() {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", gift ? "./" : "/");
 }
 function invitePrompt() {
   show(
@@ -1194,6 +1241,7 @@ async function restore(file) {
   const excel = /\.xlsx$/i.test(file.name);
   let rows = [];
   if (excel) {
+    const { default: readBook } = await import("read-excel-file/browser");
     for (const { data } of await readBook(file)) {
       const [header, ...records] = data;
       if (!header) continue;
@@ -1461,6 +1509,7 @@ async function act(key) {
       !confirm("This listing has a different bottle size. Replace the size?")
     )
       return;
+    if (gift) el.dispatchEvent(new Event("gift:pick"));
     const keepSource = el.elements.source.value;
     for (const k of Object.keys(item))
       if (el.elements.namedItem(k) && item[k])
@@ -1530,28 +1579,36 @@ async function act(key) {
     );
   }
   if (a === "forgetCatalog") {
-    await del("catalog:" + state.me);
+    await del(catalogKey(state.me));
     references = [];
     return render();
   }
   if (a === "backup") return backup();
   if (a === "excel")
-    return writeBook([
-      Object.values(labels),
-      ...state.rows.map((r) =>
-        Object.keys(labels).map((k) =>
-          k === "favorite" ? (r[k] ? "Yes" : "No") : String(r[k] ?? ""),
+    return (await import("write-excel-file/browser"))
+      .default([
+        Object.values(labels),
+        ...state.rows.map((r) =>
+          Object.keys(labels).map((k) =>
+            k === "favorite" ? (r[k] ? "Yes" : "No") : String(r[k] ?? ""),
+          ),
         ),
-      ),
-    ]).toFile("Covert Social.xlsx");
+      ])
+      .toFile("Covert Social.xlsx");
+  if (gift && a === "guestLink") return showLink("guest", id);
   if (a === "invite") return link("invite");
   if (a === "copy") {
     await navigator.clipboard.writeText($("dialog textarea").value);
     return toast("Link copied");
   }
   if (a === "revoke") {
-    await api("revoke", { id });
-    await load();
+    if (
+      gift &&
+      !confirm("Revoke this access? Saved copies cannot be erased remotely.")
+    )
+      return;
+    await api("revoke", { id, owner: state.owner });
+    await load(state.owner);
     return toast("Access revoked");
   }
 }
@@ -1635,7 +1692,7 @@ document.onchange = (e) => {
       const file = t.files[0];
       if (file.size > 15000000) throw Error("Catalog limit is 15 MB.");
       const rows = await parseCatalog(file);
-      await set("catalog:" + state.me, rows);
+      await set(catalogKey(state.me), rows);
       references = rows;
       render();
       toast("Catalog imported");
@@ -1658,7 +1715,7 @@ async function refreshNow() {
   if (busy || document.hidden || review) return;
   if (guest) {
     try {
-      const { rows } = await api("guest", { code: location.hash.slice(7) });
+      const { rows } = await api("guest", { code: guestCode() });
       if (JSON.stringify(rows) !== JSON.stringify(state.rows)) {
         close();
         state = { rows };
@@ -1690,6 +1747,7 @@ async function refreshNow() {
 }
 function canResearch() {
   return (
+    !gift &&
     !!state.me &&
     state.me === state.owner &&
     !guest &&
@@ -1698,21 +1756,23 @@ function canResearch() {
     !review
   );
 }
-const ci = intelligenceUI({
-  researchOnly: __FIREBASE__,
-  btn,
-  icon,
-  esc,
-  api,
-  state: () => state,
-  show,
-  close,
-  modal,
-  load,
-  labels,
-  toast,
-  navigate: act,
-});
+const ci = __GIFT_MODE__
+  ? { attribution }
+  : intelligenceUI({
+      researchOnly: __FIREBASE__,
+      btn,
+      icon,
+      esc,
+      api,
+      state: () => state,
+      show,
+      close,
+      modal,
+      load,
+      labels,
+      toast,
+      navigate: act,
+    });
 let reported = false;
 function signal(kind) {
   if (__FIREBASE__ || !canResearch() || reported) return;
@@ -1742,7 +1802,41 @@ setInterval(() => {
   )
     refresh();
 }, 4000);
-setInterval(refresh, 30000);
+if (!gift) setInterval(refresh, 30000);
+else {
+  let dirty = false;
+  window.addEventListener("gift:lock", () => {
+    close();
+    state = {};
+    app.replaceChildren();
+    location.reload();
+  });
+  window.addEventListener("gift:stale", () => {
+    dirty = true;
+  });
+  window.addEventListener("gift:sync", () => {
+    dirty = true;
+  });
+  setInterval(() => {
+    if (
+      !dirty ||
+      refreshing ||
+      busy ||
+      document.hidden ||
+      modal.open ||
+      review ||
+      !state.me ||
+      (page === "Settings" &&
+        document.activeElement?.matches("input,select,textarea"))
+    )
+      return;
+    dirty = false;
+    refresh();
+  }, 800);
+  setInterval(() => {
+    if (guest) refresh();
+  }, 60000);
+}
 window.ononline = refresh;
 window.onoffline = () => {
   if (!guest && state.me) {
@@ -1753,7 +1847,7 @@ window.onoffline = () => {
 window.addEventListener("storage", (e) => {
   if (e.key === "csLogout" && state.me) location.reload();
   if (
-    e.key === "csPrefs" &&
+    e.key === prefsKey &&
     state.me &&
     prefs.trusted &&
     JSON.parse(e.newValue || "{}").trusted !== prefs.trusted
@@ -1770,7 +1864,10 @@ document.addEventListener("visibilitychange", () => {
 });
 // Retire the old, unscoped read-only preview cache.
 del("private-shelf").catch(() => {});
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker
+    .register("./sw.js", { updateViaCache: "none" })
+    .catch(() => toast("Offline files unavailable. Stay connected."));
 start().then(() => {
   if (state.me && location.hash.startsWith("#invite=")) invitePrompt();
 });
