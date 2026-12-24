@@ -2,6 +2,7 @@
 // Run against a dedicated origin at /gift/ to exercise subpath installation.
 import { createServer } from "node:http";
 import { chromium } from "playwright";
+import bwip from "bwip-js";
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,7 +74,7 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 });
 const errors = [],
-  external = [];
+  external = new Map();
 const act = (p, key) =>
   p
     .locator('[data-act="' + key + '"]')
@@ -91,13 +92,32 @@ async function mobile(target = url, legacy = false) {
     acceptDownloads: true,
   });
   page.setDefaultTimeout(18000);
+  await page.context().route(
+    (u) => /^https?:$/.test(u.protocol) && u.hostname !== "127.0.0.1",
+    (route) => route.abort(),
+  );
   page.on("pageerror", (e) => errors.push(e.name));
   page.on("request", (req) => {
     const u = new URL(req.url());
     if (/^https?:$/.test(u.protocol) && u.hostname !== "127.0.0.1")
-      external.push(u.hostname);
+      external.set(req, u.hostname);
   });
-  page.on("dialog", (d) => d.accept());
+  // On disconnect WebChannel may construct a connectivity GIF. Chrome reports
+  // even an attempt blocked before the network layer. Only an explicit CSP
+  // denial of this one SDK probe is acceptable. An intercepted request fails.
+  page.on("requestfailed", (req) => {
+    const u = new URL(req.url());
+    if (
+      req.failure()?.errorText === "csp" &&
+      req.resourceType() === "image" &&
+      u.hostname === "www.google.com" &&
+      u.pathname === "/images/cleardot.gif"
+    )
+      external.delete(req);
+  });
+  page.on("dialog", (d) =>
+    d.message().startsWith("Replace these details") ? d.dismiss() : d.accept(),
+  );
   if (!legacy) await page.goto(target);
   return page;
 }
@@ -335,6 +355,9 @@ try {
   await fill(p, "name", "Redbreast 12");
   await p.waitForTimeout(650);
   assert.equal(await p.inputValue('[name="brand"]'), "My own brand");
+  await fill(p, "name", "Buffalo Trace Bourbon");
+  await act(p, "pick:0");
+  assert.equal(await p.inputValue('[name="brand"]'), "My own brand");
   await act(p, "close");
   await act(p, "Add bottle");
   await fill(p, "barcode", "080244009236");
@@ -364,7 +387,12 @@ try {
     url + "guest.html#" + token,
   );
   await act(p, "close");
-  await g.reload();
+  // Updated and revoked showcases must change on an already-open guest tab.
+  await g.locator("article").nth(1).waitFor();
+  await g.context().setOffline(true);
+  await g.getByText(/Showcase unavailable/).waitFor();
+  assert.equal(await g.locator("article").count(), 0);
+  await g.context().setOffline(false);
   await g.locator("article").nth(1).waitFor();
   const snapshot = (await docs("guestViews")).find((d) =>
     d.name.endsWith("/" + token),
@@ -410,15 +438,14 @@ try {
     url + "guest.html#" + token,
   );
   await act(m, "close");
-  await p.evaluate(() =>
-    document.querySelector('[data-act="refresh"]').click(),
-  );
   await p.locator('[data-act^="revoke:member:"]').waitFor();
   await p.locator('[data-act^="revoke:member:"]').click();
   await m.getByText("Collection access unavailable").waitFor();
   assert.equal(await m.locator("article").count(), 0);
   await act(p, "revoke:guest:" + token);
   await p.locator('[data-act^="guestLink:"]').waitFor({ state: "detached" });
+  await g.getByText(/Showcase unavailable/).waitFor();
+  assert.equal(await g.locator("article").count(), 0);
   await g.reload();
   await g.getByText(/Showcase unavailable/).waitFor();
   console.log(
@@ -433,6 +460,27 @@ try {
   await p.context().setOffline(true);
   await p.reload();
   await p.locator("article").first().waitFor();
+  // The deferred scanner must remain usable on the first scan after an offline restart.
+  await act(p, "Add bottle");
+  await p.locator("#photo").setInputFiles({
+    name: "barcode.png",
+    mimeType: "image/png",
+    buffer: await bwip.toBuffer({
+      bcid: "upca",
+      text: "088004021344",
+      scale: 4,
+      height: 25,
+      padding: 20,
+      backgroundcolor: "FFFFFF",
+    }),
+  });
+  await p.waitForFunction(
+    () =>
+      document.querySelector('#editor [name="name"]').value ===
+      "Eagle Rare 10 Year",
+  );
+  assert.equal(await p.inputValue('[name="size"]'), "750");
+  await act(p, "close");
   await act(p, "Add bottle");
   await fill(p, "name", "Redbreast 12");
   await p.waitForFunction(
@@ -476,7 +524,7 @@ try {
     tomb.updateTime,
   );
   console.log(
-    "PASS scoped PWA offline restart, offline catalog, queued reconnect, JSON backup and stale tombstone rejection",
+    "PASS scoped PWA offline restart, image barcode scan, offline catalog, queued reconnect, JSON backup and stale tombstone rejection",
   );
   await act(p, "logout");
   await p.locator("#login").waitFor();
@@ -503,9 +551,9 @@ try {
   await enter(p, ownerEmail, false, "bbbbbb");
   await p.locator("article").nth(1).waitFor();
   assert.deepEqual(errors, []);
-  assert.deepEqual(external, []);
+  assert.deepEqual([...external.values()], []);
   console.log(
-    "PASS reset and replay rejection, restored login and no external browser requests",
+    "PASS reset and replay rejection, restored login and no outbound browser traffic",
   );
 } catch (e) {
   await screenshotOnFailure();

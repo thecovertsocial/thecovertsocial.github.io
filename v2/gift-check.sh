@@ -1,6 +1,7 @@
 #!/bin/sh
 # Localhost only. Never accepts a project argument. Production is out of scope.
 set -eu
+npm run test:staging
 npm run build:gift
 site=$(mktemp -d)
 ln -s "$PWD/gift-dist" "$site/gift"

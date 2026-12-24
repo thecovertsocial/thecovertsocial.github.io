@@ -37,9 +37,6 @@ import {
   createElement,
 } from "lucide";
 import { get, set, del, update } from "idb-keyval";
-import qr from "qrcode";
-
-import { BrowserMultiFormatReader } from "@zxing/browser";
 import {
   parseCatalog,
   quotes,
@@ -141,7 +138,11 @@ function show(title, html) {
 async function api(path, body = {}) {
   if (__FIREBASE__) {
     const adapter = __GIFT_MODE__
-      ? await import("./firebase-gift.js")
+      ? await import("./firebase-gift.js").catch(() => {
+          throw Object.assign(Error("Staging setup unavailable."), {
+            status: 503,
+          });
+        })
       : await import("./firebase-demo.js");
     return adapter.request(path, {
       ...body,
@@ -362,7 +363,11 @@ async function start() {
   try {
     await load();
   } catch (e) {
-    if (isNetwork(e) && prefs.trusted) {
+    if (
+      isNetwork(e) &&
+      prefs.trusted &&
+      (!gift || e.trusted === prefs.trusted)
+    ) {
       const copy = await get(shelfKey(prefs.trusted)).catch(() => null);
       if (copy && copy.me === prefs.trusted && copy.me === copy.owner) {
         state = copy;
@@ -371,6 +376,12 @@ async function start() {
         render();
         return;
       }
+    }
+    if (gift && e.status === 503) {
+      app.innerHTML =
+        brand +
+        "<h1>Staging setup unavailable</h1><p>Open the approved staging address and check the web configuration.</p>";
+      return;
     }
     if (gift && e.status === 403) {
       app.innerHTML =
@@ -783,9 +794,9 @@ function edit(x) {
         };
         preview();
         try {
-          const code = (
-            await new BrowserMultiFormatReader().decodeFromCanvas(c)
-          ).getText();
+          const reader = await barcodeReader();
+          if (!form.isConnected) return;
+          const code = (await reader.decodeFromCanvas(c)).getText();
           if (!validCode(code)) throw Error();
           await identify(code);
         } catch {
@@ -795,6 +806,10 @@ function edit(x) {
         toast("Choose a supported photo.");
       }
     };
+}
+async function barcodeReader() {
+  const { BrowserMultiFormatReader } = await import("@zxing/browser");
+  return new BrowserMultiFormatReader();
 }
 async function identify(code, external = false) {
   const form = $("#editor");
@@ -1002,9 +1017,12 @@ async function scan() {
   el.innerHTML =
     "<video muted playsinline></video>" + btn("stop", "Stop scanning");
   try {
-    const controls = await new BrowserMultiFormatReader().decodeFromConstraints(
+    const reader = await barcodeReader();
+    const video = el.querySelector("video");
+    if (!el.isConnected || !video || document.hidden) return;
+    const controls = await reader.decodeFromConstraints(
       { video: { facingMode: { ideal: "environment" } } },
-      $("video"),
+      video,
       (result, err, ctl) => {
         if (result && validCode(result.getText())) {
           ctl.stop();
@@ -1075,6 +1093,7 @@ async function link(kind, options) {
   return showLink(kind, code);
 }
 async function showLink(kind, code) {
+  const { default: qr } = await import("qrcode");
   const url = gift
     ? new URL(
         kind === "guest" ? "./guest.html#" + code : "./#invite=" + code,
@@ -1501,7 +1520,26 @@ async function act(key) {
     const el = $("#editor"),
       item = matches[i];
     if (!item) return;
-    if (
+    if (gift) {
+      const conflicts = Object.keys(item).filter((k) => {
+        const field = el.elements.namedItem(k);
+        return (
+          field?.value &&
+          item[k] &&
+          field.value !== String(item[k]) &&
+          !(k === "barcode" && sameCode(field.value, item[k]))
+        );
+      });
+      if (
+        conflicts.length &&
+        !confirm(
+          "Replace these details with the selected listing? " +
+            conflicts.map((k) => labels[k] || k).join(", "),
+        )
+      )
+        return;
+      el.dispatchEvent(new Event("gift:pick"));
+    } else if (
       item.barcode &&
       item.size &&
       el.elements.size.value &&
@@ -1509,7 +1547,6 @@ async function act(key) {
       !confirm("This listing has a different bottle size. Replace the size?")
     )
       return;
-    if (gift) el.dispatchEvent(new Event("gift:pick"));
     const keepSource = el.elements.source.value;
     for (const k of Object.keys(item))
       if (el.elements.namedItem(k) && item[k])
@@ -1833,12 +1870,22 @@ else {
     dirty = false;
     refresh();
   }, 800);
-  setInterval(() => {
+  window.addEventListener("gift:guest", () => {
     if (guest) refresh();
-  }, 60000);
+  });
+  window.addEventListener("gift:unavailable", hideGuest);
+}
+function hideGuest() {
+  if (!guest) return;
+  close();
+  state = {};
+  app.innerHTML =
+    brand +
+    "<h1>Showcase unavailable</h1><p>Check your connection or ask the owner for a fresh link.</p>";
 }
 window.ononline = refresh;
 window.onoffline = () => {
+  if (gift && guest) return hideGuest();
   if (!guest && state.me) {
     offline = true;
     if (!modal.open) render();
@@ -1863,7 +1910,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 // Retire the old, unscoped read-only preview cache.
-del("private-shelf").catch(() => {});
+if (!gift) del("private-shelf").catch(() => {});
 if ("serviceWorker" in navigator)
   navigator.serviceWorker
     .register("./sw.js", { updateViaCache: "none" })

@@ -1,6 +1,5 @@
 import { build } from "esbuild";
 import {
-  mkdirSync,
   copyFileSync,
   readFileSync,
   writeFileSync,
@@ -14,9 +13,19 @@ import { PNG } from "pngjs";
 import { stagingConfig } from "./gift-config.js";
 import { verifyCatalog } from "./intelligence/research.js";
 const staging = process.argv.includes("--staging");
-const config = staging
-  ? stagingConfig(JSON.parse(readFileSync(process.env.GIFT_WEB_CONFIG, "utf8")))
-  : null;
+function webConfig() {
+  try {
+    return stagingConfig(
+      JSON.parse(readFileSync(process.env.GIFT_WEB_CONFIG, "utf8")),
+    );
+  } catch {
+    // JSON parser errors may include values from a mistakenly supplied credential.
+    throw Error(
+      "Set GIFT_WEB_CONFIG to a valid staging web config with only projectId, appId and apiKey.",
+    );
+  }
+}
+const config = staging ? webConfig() : null;
 const root = mkdtempSync(".gift-build-"),
   target = staging ? "gift-staging" : "gift-dist";
 const name = staging ? "staging" : "emulator";
@@ -25,7 +34,30 @@ const path = (f) => root + "/" + f;
 const write = (f, val) => writeFileSync(path(f), val);
 const copy = (source, file) => copyFileSync(source, path(file));
 if (staging) write("firebase-web.json", JSON.stringify(config));
+const backend = staging
+  ? "https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com"
+  : "http://127.0.0.1:8398 http://127.0.0.1:9298";
+// Restrict browser traffic even on a bare static server. Images are local,
+// including credited catalog photos, so the SDK's connectivity GIF is blocked.
+const policy = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "worker-src 'self'",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' " +
+    backend +
+    " https://world.openfoodfacts.org https://images.openfoodfacts.org https://prices.openfoodfacts.org",
+].join("; ");
 const html = readFileSync("public/index.html", "utf8")
+  .replace(
+    "<head>",
+    `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`,
+  )
   .replaceAll('href="/', 'href="./')
   .replace('src="/app', 'src="./app')
   .replace(

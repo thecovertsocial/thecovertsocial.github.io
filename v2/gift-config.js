@@ -5,6 +5,7 @@ export function stagingConfig(input) {
   if (
     !input ||
     typeof input !== "object" ||
+    allowed.some((key) => typeof input[key] !== "string") ||
     Object.keys(input).some((key) => !allowed.includes(key)) ||
     !/^covert-dev-[a-z0-9-]{4,18}$/.test(input.projectId) ||
     !/^1:\d{5,18}:web:[a-f0-9]{8,40}$/.test(input.appId) ||
@@ -13,5 +14,9 @@ export function stagingConfig(input) {
     throw Error(
       "Expected only the public client identifiers of a separate covert-dev-* project.",
     );
-  return { ...input, authDomain: input.projectId + ".firebaseapp.com" };
+  return {
+    projectId: input.projectId,
+    appId: input.appId,
+    apiKey: input.apiKey,
+  };
 }

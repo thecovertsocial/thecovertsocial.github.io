@@ -9,6 +9,7 @@
     "package": "sh package-preview.sh",
     "build:gift": "node build-gift.js",
     "build:staging": "node build-gift.js --staging",
+    "test:staging": "node gift-stage-test.js",
     "test:gift": "node gift-test.js",
     "build:firebase": "node build.js --firebase-demo",
     "test:firebase": "node firebase-test.js",

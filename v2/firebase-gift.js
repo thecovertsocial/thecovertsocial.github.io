@@ -1,7 +1,10 @@
 // Static collection client. Never import the preview backend or research queue.
 import { initializeApp } from "firebase/app";
 import {
-  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
@@ -33,10 +36,9 @@ import { stagingConfig } from "./gift-config.js";
 function fail(message, status = 400) {
   throw Object.assign(Error(message), { status });
 }
-const demo = __GIFT_MODE__ === "emulator";
 const projectId = __GIFT_PROJECT__;
 if (
-  demo
+  __GIFT_MODE__ === "emulator"
     ? !["127.0.0.1", "localhost"].includes(location.hostname)
     : location.protocol !== "https:" ||
       ![projectId + ".web.app", projectId + ".firebaseapp.com"].includes(
@@ -44,28 +46,39 @@ if (
       )
 )
   fail("Wrong environment", 403);
-const config = demo
-  ? {
-      projectId: "demo-covert-gift",
-      appId: "demo-covert-gift",
-      apiKey: "demo-gift-only",
-    }
-  : stagingConfig(
-      await (async () => {
-        const r = await fetch("./firebase-web.json", {
-          credentials: "omit",
-          cache: "no-store",
-          redirect: "error",
-        });
-        if (!r.ok) fail("Staging configuration unavailable");
-        return r.json();
-      })(),
-    );
+const config =
+  __GIFT_MODE__ === "emulator"
+    ? {
+        projectId: "demo-covert-gift",
+        appId: "demo-covert-gift",
+        apiKey: "demo-gift-only",
+      }
+    : stagingConfig(
+        await (async () => {
+          const r = await fetch("./firebase-web.json", {
+            credentials: "omit",
+            cache: "no-store",
+            redirect: "error",
+          });
+          if (!r.ok) fail("Staging configuration unavailable");
+          return r.json();
+        })(),
+      );
 if (config.projectId !== projectId) fail("Wrong project", 403);
-const app = initializeApp(config);
-const auth = getAuth(app),
+const app = initializeApp({
+  ...config,
+  authDomain: projectId + ".firebaseapp.com",
+});
+// Password-only client. No popup resolver, redirect iframe or federated login.
+const auth = initializeAuth(app, {
+    persistence: [
+      indexedDBLocalPersistence,
+      browserLocalPersistence,
+      browserSessionPersistence,
+    ],
+  }),
   db = getFirestore(app);
-if (demo) {
+if (__GIFT_MODE__ === "emulator") {
   connectAuthEmulator(auth, "http://127.0.0.1:9298", { disableWarnings: true });
   connectFirestoreEmulator(db, "127.0.0.1", 8398);
 }
@@ -137,10 +150,21 @@ function watch(uid, owner, code) {
     });
   // The SDK multiplexes explicit getDocsFromServer reads on this active
   // subscription. Only accepted server changes invalidate the rendered list.
-  let initial = true;
-  listen(bottles(owner), (snap) => {
-    if (!initial && snap.docChanges().length) notify("sync");
-    initial = false;
+  for (const path of [
+    bottles(owner),
+    ...(owner === uid ? [members(owner)] : []),
+  ]) {
+    let initial = true;
+    listen(path, (snap) => {
+      if (!initial && snap.docChanges().length) notify("sync");
+      initial = false;
+    });
+  }
+  let prior;
+  listen(publication(owner), (snap) => {
+    const token = snap.data()?.token ?? null;
+    if (prior !== undefined && token !== prior) notify("sync");
+    prior = token;
   });
 }
 async function access(uid, wanted) {
@@ -241,6 +265,34 @@ async function join(uid, code, local) {
   });
   return { owner: target };
 }
+// Each guest tab uses one legacy token. Never persist a guest snapshot.
+// Refresh only when a server-confirmed publication changes, and immediately
+// clear the view when the publication is revoked or access is lost.
+let guestListener;
+function watchGuest(path, data) {
+  if (guestListener) return;
+  let last = data.updated;
+  guestListener = onSnapshot(
+    path,
+    { includeMetadataChanges: true },
+    (snap) => {
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      const next = snap.data();
+      if (!next) {
+        guestListener();
+        guestListener = null;
+        notify("unavailable");
+      } else if (next.updated !== last) {
+        last = next.updated;
+        notify("guest");
+      }
+    },
+    () => {
+      guestListener = null;
+      notify("unavailable");
+    },
+  );
+}
 async function run(path, b) {
   await auth.authStateReady();
   if (path === "logout") {
@@ -255,12 +307,14 @@ async function run(path, b) {
   }
   if (path === "guest") {
     validateCode(b.code);
-    const data = (await getDoc(ref("guestViews", b.code))).data();
+    const view = ref("guestViews", b.code);
+    const data = (await getDoc(view)).data();
     if (
       !Array.isArray(data?.rows) ||
       (data.expires != null && data.expires <= Date.now())
     )
       fail("Showcase unavailable");
+    watchGuest(view, data);
     // Even legacy snapshots are projected again. Ignore unexpected keys.
     const rows = project(data.rows, {
       photo: true,
@@ -388,6 +442,15 @@ export async function request(path, b) {
   try {
     return await run(path, b);
   } catch (e) {
+    if (
+      path === "load" &&
+      b.trusted &&
+      auth.currentUser?.uid === b.trusted &&
+      (e.code === "unavailable" ||
+        e.code === "auth/network-request-failed" ||
+        e instanceof TypeError)
+    )
+      e.trusted = b.trusted;
     if (e.status || e instanceof TypeError) throw e;
     if (e.code === "permission-denied")
       fail("Access denied. Check collection permissions.", 403);
