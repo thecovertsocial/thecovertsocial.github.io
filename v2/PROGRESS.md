@@ -1,5 +1,7 @@
 # Covert Social 2.0 · private preview handoff
 
+**24 December 2026 update.** [Milestone 2](MILESTONE2.md) supersedes earlier network, model and Firebase research status below. It includes the live provider audit, previously unseen sample, signed-out worker test and local Qwen3. See [release and rollback gates](MIGRATION.md). No live migration or production deployment.
+
 The accepted baseline was `cd28d6a`. Continue in `v2/` on `covert-social-v2`. The legacy root application remains on its original code. This is a development build, with no live account migration, deployment or Firebase connection. Use synthetic data only. There is no subscription or paid integration in this build.
 
 ## Covert Intelligence · 2026-12-23

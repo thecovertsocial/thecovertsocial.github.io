@@ -33,6 +33,8 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node --import ./test-diagnostics.js intelligence-test.js
         if: ${{ !cancelled() }}
+      - run: node --import ./test-diagnostics.js m2-test.js
+        if: ${{ !cancelled() }}
       - run: node --import ./test-diagnostics.js gallery-test.js
         if: ${{ !cancelled() }}
   firebase:
@@ -59,4 +61,4 @@ jobs:
           python3 -m http.server 4193 --bind 127.0.0.1 --directory firebase-dist &
           web=$!
           trap 'kill "$web"' EXIT
-          npx -y firebase-tools@15.14.0 emulators:exec --project demo-covert-social --only auth,firestore "node --import ./test-diagnostics.js firebase-test.js"
+          npx -y firebase-tools@15.14.0 emulators:exec --project demo-covert-social --only auth,firestore "node --import ./test-diagnostics.js firebase-test.js && node --import ./test-diagnostics.js firebase-worker-test.js"

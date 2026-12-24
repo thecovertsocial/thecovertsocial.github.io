@@ -1,5 +1,7 @@
 # Catalog, scanning and valuation evidence
 
+**24 December 2026 update.** [Milestone 2](MILESTONE2.md) supersedes earlier network, model and Firebase research status below. It includes the live provider audit, previously unseen sample, signed-out worker test and local Qwen3. See [release and rollback gates](MIGRATION.md). No live migration or production deployment.
+
 **Spend incurred for this work: $0.** No subscriptions, account enrollment, API keys, paid services or hosting purchases. No paid provider is recommended. Live coverage, freshness, legal terms, price and time savings of commercial feeds were not established. No dollar or time-saving estimates are assumed.
 
 ## Current coverage

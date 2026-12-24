@@ -256,7 +256,11 @@ export function intelligence(
           nextCall = now() + 2500;
           const result = await provider(row.barcode);
           info.online = result.partial ? "partial" : "checked";
-          info.observations.push(...result.observations);
+          info.sources = [
+            result.catalogState && "Catalog · " + result.catalogState,
+            result.priceState && "USD retail · " + result.priceState,
+            result.imageState && "Photo · " + result.imageState,
+          ].filter(Boolean);
           const p = result.product;
           if (
             p &&
@@ -283,6 +287,15 @@ export function intelligence(
             delete info.selected;
             if (!row.photo) info.photo = result.photo;
           } else if (p) info.online = "conflict";
+          if (
+            info.online !== "conflict" &&
+            (!row.size || (p?.size && Number(row.size) === Number(p.size)))
+          )
+            info.observations.push(...result.observations);
+          else if (result.observations.length)
+            info.sources.push(
+              "Price hidden until the bottle size is verified.",
+            );
         }
       }
       transaction(() => {

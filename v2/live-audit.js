@@ -1,10 +1,11 @@
-// Opt-in research, separate from deterministic CI. Only the 40 public sample
+// Opt-in research, separate from deterministic CI. Only public sample
 // codes are queried. No DB, account, owner photo or inventory is opened.
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   equivalentCodes,
+  frontImages,
   productURL,
   priceURL,
   parseProduct,
@@ -16,6 +17,14 @@ const cases = readFileSync("COVERAGE.md", "utf8")
   .map((row) => row.split("|").map((c) => c.trim()))
   .filter((row) => /^\d{12}$/.test(row[2]));
 if (cases.length !== 40) throw Error("Expected 40 public test products");
+if (process.argv.includes("--holdout")) {
+  const sample = JSON.parse(readFileSync("docs/holdout.json"));
+  cases.splice(
+    0,
+    cases.length,
+    ...sample.map((x) => [null, x.name, x.barcode]),
+  );
+}
 const schedule = new Map();
 async function read(url, image = false) {
   const { origin } = new URL(url);
@@ -28,7 +37,7 @@ async function read(url, image = false) {
   )
     throw Error("Unexpected provider");
   await wait(Math.max(0, (schedule.get(origin) || 0) - Date.now()));
-  schedule.set(origin, Date.now() + 2000);
+  schedule.set(origin, Date.now() + 8000);
   let result;
   try {
     result = execFileSync(
@@ -96,14 +105,7 @@ for (const [, name, code] of cases) {
       report.rejected = true;
       break;
     }
-    for (const path of new Set([
-      data.product.image_front_small_url,
-      data.product.image_front_url,
-    ])) {
-      if (
-        !path?.startsWith("https://images.openfoodfacts.org/images/products/")
-      )
-        continue;
+    for (const path of frontImages(data.product, code)) {
       if (await read(path, true)) {
         report.frontFile = true;
         break;

@@ -1,5 +1,7 @@
 # Covert Social barcode study
 
+**24 December 2026 update.** [Milestone 2](MILESTONE2.md) supersedes earlier network, model and Firebase research status below. It includes the live provider audit, previously unseen sample, signed-out worker test and local Qwen3. See [release and rollback gates](MIGRATION.md). No live migration or production deployment.
+
 Measured 20 December 2026. This study used 40 familiar 750 mL bottlings, including 20 bourbons, six ryes, two Tennessee whiskeys, two Canadian whiskies, three Irish whiskeys and seven Scotches. It is a deliberately selected sample drawn from a historic Michigan listing. It is neither a sales ranking nor a population estimate.
 
 **36 of 40 codes (90%) had a matching 750 mL product in at least one other published catalog.** The preview includes those 36 as a small offline reference. The 90% is a cross-catalog result on this specific sample. The scanner regression reuses this set and therefore cannot predict success on unseen bottles. Four single-source codes receive manual fallback by default. Other countries, sizes, batches and packaging can have different numbers.

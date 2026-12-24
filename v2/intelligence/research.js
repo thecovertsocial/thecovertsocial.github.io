@@ -10,24 +10,13 @@ import {
   priceURL,
   equivalentCodes,
   observations,
+  frontImages,
 } from "../providers.js";
 
-export const revision = "gsi-2026-10-04.1";
-export const fields = [
-  "brand",
-  "category",
-  "distillery",
-  "age",
-  "abv",
-  "proof",
-  "mashBill",
-  "edition",
-  "size",
-  "region",
-  "country",
-  "year",
-  "type",
-];
+export const revision = "gsi-2026-10-04.3";
+import { fields, compatibleListing } from "./fill.js";
+import { references, verifyFeeds } from "./feeds.js";
+export { fields, fill } from "./fill.js";
 const norm = (value) =>
   String(value ?? "")
     .normalize("NFKD")
@@ -35,7 +24,7 @@ const norm = (value) =>
     .toLowerCase()
     .replace(/[’']/g, "")
     .replace(/[^\p{L}0-9]+/gu, " ")
-    .replace(/\b(years?|yrs?|yo|old)\b/g, " ")
+    .replace(/\b(years?|yrs?|yo)\b(?: old\b)?/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 const blank = (v) => v == null || String(v).trim() === "";
@@ -51,6 +40,7 @@ export function verifyCatalog() {
     "591c31d9a1adae3435eaae5eefdbd321dee4843ae01bb7d77aad91c91f6c5c6c"
   )
     throw Error("Catalog checksum failed");
+  verifyFeeds();
   return data;
 }
 let index;
@@ -96,45 +86,93 @@ const joins = [
   [10383, 30],
   [10410, 33],
 ];
+// Preserve numbers (including single-digit ages and batch identifiers).
+// Generic label words can aid ranking but cannot establish an expression.
+const generic = new Set(
+  "the a and of whisky whiskey whiskies scotch irish canadian american malt single doublepot pot still kentucky straight bourbon rye tennessee highland lowland speyside island islay campbeltown blended blend small reserve special aged".split(
+    " ",
+  ),
+);
+const labelKey = (s) => norm(s).replace(/^the /, "");
+const terms = (s) => [...new Set(labelKey(s).split(" ").filter(Boolean))];
 function choices(row) {
   if (row.name.length > 320) return [];
-  const { rows, tokens } = inventory();
-  const key = norm(row.name),
-    words = key.split(" ").filter((w) => w.length > 1);
-  const referenceName = reference.find((r) => norm(r.name) === key);
-  const brand = referenceName && norm(referenceName.brand);
-  const matched = joins.find(([, i]) => norm(reference[i].name) === key);
+  const { rows, tokens } = inventory(),
+    key = norm(row.name),
+    words = terms(row.name);
+  const ref = reference.find((r) => norm(r.name) === key);
+  const matched = joins.find(([, i]) => ref === reference[i]);
   const exact = matched && rows[matched[0] - 1];
-  const pool = new Set([...new Set(words)].flatMap((w) => tokens.get(w) || []));
+  const pool = new Set(words.flatMap((w) => tokens.get(w) || []));
+  const age = String(row.name).match(
+    /\b(\d{1,2})[ -]*(?:years?|yrs?|yo)\b/i,
+  )?.[1];
   const ranked = [];
-  if (exact) ranked.push({ r: exact, score: 1000 });
+  if (exact) ranked.push({ r: exact, score: 10000 });
   for (const r of pool) {
     if (r === exact || !r.key || !words.length) continue;
-    if (brand && !brand.split(" ").every((t) => r.terms.has(t))) continue;
-    const matchedWords = words.filter((w) => r.terms.has(w)).length;
-    const sameCategory =
-      referenceName && norm(referenceName.category) === norm(r.category);
-    if (matchedWords < Math.max(1, Math.ceil(words.length * 0.65))) continue;
-    if (!brand && !r.terms.has(words[0]) && words[0] !== "the") continue;
-    const prefix = (" " + key + " ").includes(" " + r.key + " ");
-    if (!prefix && !sameCategory && matchedWords !== words.length) continue;
+    if (ref && !terms(ref.brand).every((w) => r.terms.has(w))) continue;
+    const brand = labelKey(r.brand),
+      prefix = (" " + labelKey(row.name) + " ").startsWith(" " + brand + " ");
+    const tail = words.filter(
+      (w) => !terms(brand).includes(w) && !generic.has(w),
+    );
+    const missing = tail.filter((w) => !r.terms.has(w));
+    const matches = words.filter((w) => r.terms.has(w)).length;
+    if (
+      !prefix &&
+      ((matches !== words.length && !ref) || matches < words.length * 0.62)
+    )
+      continue;
+    if (!prefix && !r.terms.has(words[0])) continue;
+    if (brand.length < 2 || (!ref && missing.some((w) => /^\d+$/.test(w))))
+      continue;
+    if (age && r.age !== age) continue;
+    if (!ref && missing.length && missing.length === tail.length) continue;
+    if (!ref && missing.length > 1) continue;
+    const sameCategory = ref && norm(ref.category) === norm(r.category);
     const score =
-      matchedWords * 20 +
+      matches * 20 +
       (sameCategory ? 30 : 0) +
+      (prefix ? 24 : 0) +
       (row.distillery && norm(row.distillery) === norm(r.distillery) ? 12 : 0) +
-      (prefix ? 20 : 0) +
-      (r.key === key ? 5 : 0) +
       (row.proof && +row.proof === +r.proof ? 6 : 0) +
       (row.age && +row.age === +r.age ? 5 : 0) -
+      missing.length * 12 -
       r.label.length / 120;
-    ranked.push({ r, score });
+    const uniqueAge = prefix && age && r.age === age;
+    const descriptors = terms(r.style).filter(
+      (w) =>
+        !generic.has(w) &&
+        !["peated", "heavily", "lightly", "unpeated"].includes(w),
+    );
+    const variant = tail.filter((w) => !/^\d+$/.test(w));
+    // A single-source match must explain the complete variant in both directions.
+    const eligible =
+      !ref &&
+      prefix &&
+      !r.edition &&
+      !missing.length &&
+      (!r.age || age === r.age) &&
+      (uniqueAge || variant.length >= 2) &&
+      descriptors.every((w) => words.includes(w)) &&
+      !/cask strength|barrel proof|single barrel|batch [0-9]|limited edition|independent bottling/i.test(
+        r.style,
+      ) &&
+      (!words.includes("scotch") || r.category === "Scotch") &&
+      (!words.includes("bourbon") || r.category === "Bourbon") &&
+      (!words.includes("irish") || r.category === "Irish Whiskey") &&
+      (!words.includes("rye") || r.category === "Rye") &&
+      (!words.includes("single") || r.terms.has("single"));
+    ranked.push({ r, score, eligible, prefix, covered: !missing.length });
   }
-  return ranked
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
-    .map(({ r }) => candidate(r, row));
+  ranked.sort((a, b) => b.score - a.score);
+  const top = ranked[0];
+  const distinct =
+    top?.eligible && ranked.filter((x) => x.prefix && x.covered).length === 1;
+  return ranked.slice(0, 5).map((x, i) => candidate(x.r, row, !i && distinct));
 }
-function candidate(r, row) {
+function candidate(r, row, distinct) {
   const entry = joins.find(([id]) => id === Number(r.id));
   const us = entry && reference[entry[1]];
   const cross = !!(
@@ -180,7 +218,17 @@ function candidate(r, row) {
     conflicts.push("year");
   if (r.conflict) conflicts.push("catalog");
   const strong =
-    exact && !conflicts.length && new URL(r.source).pathname.length > 1;
+    !!(exact || distinct) &&
+    !conflicts.length &&
+    new URL(r.source).pathname.length > 1;
+  const singleSource = strong && !exact;
+  // Strength and composition may vary by market. Only fill conservative
+  // identity fields for a single-source label match.
+  if (singleSource) {
+    if (/blend/i.test(r.style)) delete fields.distillery;
+    for (const k of ["proof", "abv", "mashBill", "edition", "year", "size"])
+      delete fields[k];
+  }
   return {
     id: r.id,
     label: r.label,
@@ -189,7 +237,7 @@ function candidate(r, row) {
     secondary: cross ? us.source : undefined,
     fields,
     conflicts,
-    confidence: strong ? "High" : "Review",
+    confidence: singleSource ? "Medium" : strong ? "High" : "Review",
     strong,
   };
 }
@@ -207,7 +255,10 @@ export function research(row, decision) {
     ...priced.shelf,
     source: priced.name + " · " + priced.shelf.source,
   };
+  const supplement = references(row, !match);
+  if (!compatibleListing(row, supplement.listing)) delete supplement.listing;
   const info = {
+    ...supplement,
     checked: new Date().toISOString(),
     candidates: results,
     observations: price ? [price] : [],
@@ -219,45 +270,6 @@ export function research(row, decision) {
     selected: match.id,
     confirmed: !!decision,
   };
-}
-// A reviewer may confirm an expression, never authorise overwriting a conflict.
-export function fill(row, info, cleared = []) {
-  const out = { ...row },
-    applied = [];
-  const match = info.candidates.find((c) => c.id === info.selected);
-  if (!match) return { row, applied };
-  const skip = new Set([...cleared, ...match.conflicts]);
-  if (skip.has("proof") || skip.has("abv") || skip.has("catalog")) {
-    skip.add("proof");
-    skip.add("abv");
-  }
-  if (
-    !blank(row.proof) &&
-    match.fields.abv &&
-    Math.abs(+row.proof - 2 * match.fields.abv) > 0.11
-  )
-    skip.add("abv");
-  if (
-    !blank(row.abv) &&
-    match.fields.proof &&
-    Math.abs(2 * row.abv - match.fields.proof) > 0.11
-  )
-    skip.add("proof");
-  if (skip.has("barcode")) skip.add("size");
-  for (const f of fields) {
-    if (!skip.has(f) && blank(row[f]) && !blank(match.fields[f])) {
-      out[f] = match.fields[f];
-      applied.push(f);
-    }
-  }
-  if (applied.length && blank(row.source) && !skip.has("source"))
-    out.source = match.source.startsWith("https://world.openfoodfacts.org/")
-      ? "Open Food Facts · ODbL · " + match.source
-      : "Pace, E. Global Spirits Inventory · The Remade Agency · CC BY 4.0 · " +
-        match.date +
-        " · " +
-        match.source;
-  return { row: out, applied };
 }
 export function photoValid(photo) {
   if (!photo) return true;
@@ -310,45 +322,65 @@ export async function publicResearch(code, readURL = read) {
     }
     return null;
   };
-  const results = await Promise.allSettled([lookup(), readURL(priceURL(code))]);
-  const report = { observations: [] };
-  if (results.every((r) => r.status === "rejected"))
+  const [product, prices] = await Promise.allSettled([
+    lookup().then((value) => {
+      if (!value) return null;
+      const data = JSON.parse(value.bytes);
+      return {
+        item: parseProduct(data, code),
+        images: frontImages(data.product, code),
+      };
+    }),
+    readURL(priceURL(code)).then((value) =>
+      value ? observations(JSON.parse(value.bytes), code).slice(0, 4) : [],
+    ),
+  ]);
+  if (product.status === "rejected" && prices.status === "rejected")
     throw Error("External providers unavailable");
-  report.partial = results.some((r) => r.status === "rejected");
-  const [product, prices] = results.map((x) => x.value);
-  if (prices)
-    report.observations = observations(JSON.parse(prices.bytes), code).slice(
-      0,
-      4,
-    );
-  if (product) {
-    const data = JSON.parse(product.bytes);
-    if (data.status !== 0) {
-      const p = parseProduct(data, code);
-      report.product = p;
-      const url = data.product.image_front_small_url;
+  const report = {
+    observations: prices.value || [],
+    partial: product.status === "rejected" || prices.status === "rejected",
+    catalogState:
+      product.status === "rejected"
+        ? "unavailable"
+        : product.value
+          ? "matched"
+          : "no match",
+    priceState:
+      prices.status === "rejected"
+        ? "unavailable"
+        : prices.value.length
+          ? "observations"
+          : "no eligible prices",
+  };
+  if (!product.value) return report;
+  report.product = product.value.item;
+  report.imageState = product.value.images.length
+    ? "unavailable"
+    : "no authorized front image";
+  for (const url of product.value.images) {
+    try {
+      const image = await readURL(url, 450000);
       if (
-        typeof url === "string" &&
-        /^https:\/\/images\.openfoodfacts\.org\/images\/products\/[\d/]+\/front_[a-z_]+\.\d+\.\d+\.jpg$/i.test(
-          url,
-        )
-      ) {
-        try {
-          const image = await readURL(url, 450000);
-          if (
-            image?.type === "image/jpeg" &&
-            image.bytes.length > 100 &&
-            image.bytes.length <= 450000 &&
-            image.bytes.subarray(-2).toString("hex") === "ffd9"
-          ) {
-            const photo =
-              "data:image/jpeg;base64," + image.bytes.toString("base64");
-            if (photoValid(photo)) report.photo = photo;
-          }
-        } catch {
-          report.partial = true;
-        }
-      }
+        !image ||
+        image.bytes.length < 100 ||
+        image.bytes.length > 450000 ||
+        !["image/jpeg", "image/png", "image/webp"].includes(image.type)
+      )
+        continue;
+      if (
+        image.type === "image/jpeg" &&
+        image.bytes.subarray(-2).toString("hex") !== "ffd9"
+      )
+        continue;
+      const photo =
+        "data:" + image.type + ";base64," + image.bytes.toString("base64");
+      if (!photoValid(photo)) continue;
+      report.photo = photo;
+      report.imageState = "available for review";
+      break;
+    } catch {
+      /* Try the smaller image without dropping the verified product. */
     }
   }
   return report;

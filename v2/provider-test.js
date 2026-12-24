@@ -179,7 +179,9 @@ try {
             categories: "Bourbon",
             nutriments: { alcohol_unit: "% vol", alcohol_value: 45 },
             image_front_url:
-              "https://images.openfoodfacts.org/images/products/test/front.png",
+              "https://images.openfoodfacts.org/images/products/" +
+              barcode +
+              "/front_en.2.400.png",
           },
         },
       });
@@ -218,13 +220,11 @@ try {
   await field("password").fill("abcdef");
   await p.locator("#register button[type=submit]").click();
   await click("Settings");
-  await p
-    .locator("#catalog")
-    .setInputFiles({
-      name: "webprbk.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from(bookLine),
-    });
+  await p.locator("#catalog").setInputFiles({
+    name: "webprbk.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(bookLine),
+  });
   await p.locator('[data-act="forgetCatalog"]').waitFor();
   await click("Collection");
   await click("Add bottle");
@@ -251,13 +251,11 @@ try {
       padding: 20,
       backgroundcolor: "FFFFFF",
     });
-    await p
-      .locator("#photo")
-      .setInputFiles({
-        name: upc + ".png",
-        mimeType: "image/png",
-        buffer: png,
-      });
+    await p.locator("#photo").setInputFiles({
+      name: upc + ".png",
+      mimeType: "image/png",
+      buffer: png,
+    });
     await p.waitForFunction(
       (upc) =>
         document.querySelector("[name=barcode]").value.padStart(14, "0") ===
@@ -289,6 +287,11 @@ try {
   await click("usePhoto:1");
   await p.locator("#preview img").waitFor();
   assert.match(await field("source").inputValue(), /CC BY-SA 3.0/);
+  await click("rotatePhoto");
+  await p.waitForFunction(() =>
+    document.querySelector("#preview img")?.src.startsWith("data:image/jpeg;"),
+  );
+  await fit();
   assert.equal(await field("name").inputValue(), cases[0][1]);
   await p.getByText("Purchase & valuation").click();
   await click("prices");

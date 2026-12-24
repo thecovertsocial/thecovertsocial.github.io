@@ -1,3 +1,4 @@
+import { dialogue } from "./intelligence/dialogue.js";
 import { intelligence } from "./intelligence/engine.js";
 import {
   answer,
@@ -102,6 +103,18 @@ if (process.argv[2] === "maintenance") {
   process.exit();
 }
 const model = modelProvider();
+let chat = null;
+if (process.env.COVERT_MODEL === "local-qwen") {
+  try {
+    const { createLocalChat } = await import("./llm/local.js");
+    chat = dialogue(await createLocalChat());
+  } catch {
+    ai.incident("provider");
+    console.warn(
+      "Local conversational model unavailable. Using the private classifier.",
+    );
+  }
+}
 ai.start();
 const assets = {
   gz: "application/octet-stream",
@@ -256,6 +269,7 @@ createServer(async (req, res) => {
     )?.email;
     check(me, "Sign in again.", 401);
     if (path === "logout") {
+      chat?.forget(sid);
       run("DELETE FROM sessions WHERE key=?", sid);
       cookie("", 0);
       return reply({});
@@ -372,20 +386,40 @@ createServer(async (req, res) => {
         400,
       );
       limit("ask:" + me, 20);
-      const rows = JSON.parse(
-        one("SELECT data FROM vault WHERE owner=?", me).data,
-      );
+      const snapshot = one("SELECT data,rev FROM vault WHERE owner=?", me);
+      const rows = JSON.parse(snapshot.data);
       const useModel =
         model !== localModel &&
         (!model.cloud || b.allowCloud === true) &&
         ai.quota(me, "model", 12) &&
         (!model.cloud || ai.quota("*", "cloud", 12));
-      const response = await answer(
+      let response = await answer(
         b.question,
         rows,
         useModel ? model : localModel,
         () => ai.incident("provider"),
       );
+      if (chat) {
+        try {
+          response = await chat.respond({
+            key: sid,
+            conversation: b.conversation,
+            rev: snapshot.rev,
+            question: b.question,
+            rows,
+            base: response,
+            permit: () =>
+              ai.quota(me, "localChat", 60) &&
+              ai.quota("*", "localChatGlobal", 200),
+          });
+        } catch {
+          ai.incident("provider");
+          response = {
+            ...response,
+            model: response.model + " · chat fallback",
+          };
+        }
+      }
       check(
         one(
           "SELECT email FROM sessions WHERE key=? AND email=? AND expires>?",
@@ -396,6 +430,11 @@ createServer(async (req, res) => {
         "Session ended.",
         401,
       );
+      check(
+        one("SELECT rev FROM vault WHERE owner=?", me).rev === snapshot.rev,
+        "Collection changed. Ask again.",
+        409,
+      );
       return reply(response);
     }
     if (path === "load") {
@@ -405,6 +444,7 @@ createServer(async (req, res) => {
         owner,
         rev,
         intel: me === owner ? ai.summary(owner) : undefined,
+        chatAvailable: me === owner && !!chat,
         cloudAvailable: me === owner && !!model.cloud,
         rows:
           b.knownRevision === rev

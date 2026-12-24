@@ -1262,12 +1262,14 @@ label.file {
   border-radius: 25px;
 }
 .ci-message input {
+  min-width: 0;
   margin: 0;
   flex: 1;
   min-height: 48px;
   font-size: 16px;
 }
 .ci-message button {
+  flex-shrink: 0;
   width: 48px;
   height: 48px;
 }
@@ -1404,4 +1406,44 @@ label.file {
 }
 .credit a {
   color: var(--gold);
+}
+
+#conversation > div {
+  scroll-margin-block-start: 90px;
+}
+.ci-message {
+  align-items: center;
+}
+@media (max-width: 355px), (max-height: 520px) {
+  dialog:has(#askForm) h2 {
+    font-size: 22px;
+  }
+  .ci-reply h3 {
+    font-size: 20px;
+  }
+}
+@media (max-height: 520px) {
+  #askForm:focus-within .ci-note {
+    display: none;
+  }
+  #askForm {
+    padding-top: 8px;
+  }
+  .ci-reply {
+    padding-block: 5px;
+  }
+}
+
+#preview .row {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 700px), (max-height: 520px) {
+  dialog:has(#askForm) {
+    max-height: min(92dvh, var(--chat-height, 92dvh));
+    bottom: var(--chat-bottom, 0px);
+  }
+  #askForm {
+    box-shadow: 0 34px var(--panel);
+  }
 }

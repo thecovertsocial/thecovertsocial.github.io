@@ -44,12 +44,20 @@ export function project(records, settings = {}) {
             [r.source, r.photoCredit].some(
               (s) =>
                 typeof s === "string" && s.startsWith("Open Food Facts · ODbL"),
-            ) &&
-            /^\d{8,14}$/.test(r.barcode)
-          )
-            out.source =
-              "Open Food Facts · ODbL · image CC BY-SA · https://world.openfoodfacts.org/product/" +
+            )
+          ) {
+            const credit = [r.photoCredit, r.source].find((s) =>
+              s?.startsWith?.("Open Food Facts · ODbL"),
+            );
+            const id =
+              credit.match(/openfoodfacts\.org\/product\/(\d{8,14})\b/)?.[1] ||
               r.barcode;
+            if (!/^\d{8,14}$/.test(id)) continue;
+            out.source =
+              "Open Food Facts · ODbL · image © contributors CC BY-SA 3.0 · https://world.openfoodfacts.org/product/" +
+              id +
+              (credit.includes(" · Rotated") ? " · Rotated" : "");
+          }
           out[k] = v;
         }
       }

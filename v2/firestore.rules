@@ -7,6 +7,11 @@
 // invites/{code}: owner, expiry in ms and usedBy, initially empty.
 // guestViews/{token}: immutable owner-created snapshot with projected rows,
 // updated/expiry in ms. Token possession permits a single document get.
+// users/{owner}/research/{bottleId} is a separate queue. All keys required.
+// token string UUID, name and barcode bounded strings, blocked list of field keys,
+// phase enum, attempt integer 0..3, due Unix ms, result bounded JSON string.
+// researchGrants/{workerUid} contains owner (UID) and expires (Unix ms).
+// Grants are provisioned outside client apps. No client can read or write them.
 rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
@@ -23,7 +28,10 @@ service cloud.firestore {
    return request.resource.data.keys().hasOnly(['record']) && b is map && b.id==id &&
      ((b.keys().hasOnly(['id','deleted']) && b.deleted==true) ||
       (!('deleted' in b) && b.name is string && b.name.size()>0 &&
-       b.brand is string && b.brand.size()>0 && b.keys().hasOnly([
+       b.name.size()<=180 && b.brand is string && b.brand.size()<=180 &&
+       (!('mashBill' in b) || (b.mashBill is string && b.mashBill.size()<=2000)) &&
+       (!('photoCredit' in b) || (b.photoCredit is string && b.photoCredit.size()<=2000)) &&
+       b.keys().hasOnly(['mashBill','photoCredit',
         'id','name','brand','category','type','edition','age','year','proof','abv',
         'size','qty','distillery','country','region','status','price','value',
         'date','location','rating','notes','favorite','photo','barcode','source',
@@ -53,6 +61,45 @@ service cloud.firestore {
   function validView(d) {
    return d.keys().hasOnly(['owner','rows','updated','expires']) &&
     mine(d.owner) && d.rows is list && d.updated is int && future(d.expires,30);
+  }
+  function researcher(owner) {
+   let scope=/databases/$(database)/documents/researchGrants/$(request.auth.uid);
+   return request.auth!=null && request.auth.uid!=owner && exists(scope) &&
+    get(scope).data.owner==owner && get(scope).data.expires>request.time.toMillis();
+  }
+  function validResearch(d) {
+   return d.keys().hasOnly(['token','name','barcode','blocked','phase','attempt','due','result']) &&
+    d.token is string && d.token.matches('^[a-f0-9-]{36}$') &&
+    d.name is string && d.name.size()>0 && d.name.size()<=180 &&
+    d.barcode is string && d.barcode.size()<=32 &&
+    d.blocked is list && d.blocked.size()<=14 &&
+    d.blocked.hasOnly(['brand','category','distillery','age','abv','proof','mashBill','edition','size','region','country','year','type','source']) &&
+    d.phase in ['queued','failed','ready','review','manual','applied','dismissed'] &&
+    d.attempt is int && d.attempt>=0 && d.attempt<=3 &&
+    d.due is int && d.due>=0 && d.due<=request.time.toMillis()+600000 &&
+    d.result is string && d.result.size()<=32000;
+  }
+  function ownerJob(d) {
+   return (d.phase=='queued' && d.attempt==0 && d.result=='' && d.due==0) ||
+    (d.phase in ['applied','dismissed'] &&
+      d.diff(resource.data).affectedKeys().hasOnly(['phase','result']));
+  }
+  function workerResult(d) {
+   return resource.data.phase=='queued' && d.attempt==resource.data.attempt+1 &&
+     d.diff(resource.data).affectedKeys().hasOnly(['phase','attempt','due','result']) &&
+     ((d.phase in ['ready','review','manual'] && d.result.size()>0) ||
+      (d.phase=='failed' && d.attempt==3 && d.result=='') ||
+      (d.phase=='queued' && d.attempt<3 && d.result==''));
+  }
+  match /users/{owner}/research/{id} {
+   allow get: if mine(owner) || researcher(owner);
+   allow list: if mine(owner) || (researcher(owner) && request.query.limit<=10 && resource.data.phase=='queued');
+   allow create: if mine(owner) && validResearch(request.resource.data) &&
+     request.resource.data.phase=='queued' && ownerJob(request.resource.data);
+   allow update: if validResearch(request.resource.data) &&
+    ((mine(owner) && ownerJob(request.resource.data)) ||
+     (researcher(owner) && workerResult(request.resource.data)));
+   allow delete: if mine(owner);
   }
   match /users/{uid}/bottles/{id} {
    allow read: if canManage(uid);

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node test.js && node sync-test.js && node provider-test.js && node intelligence-test.js",
+    "test": "node test.js && node sync-test.js && node provider-test.js && node intelligence-test.js && node m2-test.js",
     "build": "node build.js",
     "package": "sh package-preview.sh",
     "build:firebase": "node build.js --firebase-demo",

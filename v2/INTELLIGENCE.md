@@ -1,6 +1,6 @@
 # Covert Intelligence · private preview
 
-The Node 24 and SQLite preview runs the researcher and Concierge on the private server. The static Firebase emulator demo has its original feature set. The production app, Firebase project, rules, hosting and data remain separate. Use synthetic accounts and records. This milestone uses no paid service.
+The Node 24 and SQLite preview runs the researcher and Concierge on the private server. The static Firebase emulator demo now supports a separate [research worker](FIREBASE.md). See [Milestone 2](MILESTONE2.md) for current measurements and local conversation setup. The production app, Firebase project, rules, hosting and data remain separate. Use synthetic accounts and records. This milestone uses no paid service.
 
 ## Try it
 
@@ -22,7 +22,7 @@ These are captures of one automated run with synthetic accounts at 390 × 844. T
 
 The repeatable name-only check uses the 36 built-in names from the [40-bottle barcode study](COVERAGE.md). There are 17 high-confidence automatic matches (47.2%), 18 sets of candidates for review (50.0%) and one manual fallback (Canadian Club Whisky). These are deliberately selected reference examples, including the names used to build the join table. Candidate availability does not measure identification accuracy on unseen bottles. An entry with an unrecognized barcode, inconsistent facts, only a homepage, a generic family name or variable release requires review or manual entry.
 
-The researcher cross-checks a small set of reviewed expression pairs by brand, category, strength and age when supplied. The larger index ranks suggestions. Only an exact corroborated expression or the corresponding barcode plus brand can qualify for unattended fills. There is no automatic decision based on a fuzzy match, price or model output. An evidence record tracks source, source date when known, match time, confidence or owner confirmation and the fields filled. Manual changes remove evidence for the changed field. A recheck preserves prior evidence on unchanged fields.
+The researcher cross-checks a small set of reviewed expression pairs by brand, category, strength and age when supplied. The larger index ranks suggestions. Corroborated expressions and corresponding codes plus brands can qualify for high confidence. A distinctive single-source label can qualify for limited medium-confidence identity fields only. There is no automatic decision based on a fuzzy match, price or model output. An evidence record tracks source, source date when known, match time, confidence or owner confirmation and the fields filled. Manual changes remove evidence for the changed field. A recheck preserves prior evidence on unchanged fields.
 
 ## Catalog provenance and rights
 
@@ -39,9 +39,10 @@ Pace, E. [Global Spirits Inventory](https://github.com/the-remade-agency/global-
 | --- | --- |
 | [Open Food Facts](https://world.openfoodfacts.org/) | Optional **Check public sources** queues a server lookup for a validated barcode. Exact code and known size checks apply. The owner reviews product facts and a bounded JPEG from the official image host before attaching it. The existing on-device opt-in lookup remains available. ODbL data and CC BY-SA 3.0 image attribution are separate. Recheck photo rights before public redistribution. |
 | [Open Prices](https://prices.openfoodfacts.org/) | The server accepts dated, exact-code, non-discounted USD unit observations. It deduplicates by ID and separates retail offers from reported receipts. The interface shows up to four. Price observations do not set purchase cost or valuation. Existing historical Michigan prices apply only to corresponding codes and compatible sizes. |
-| [DramValue](https://huggingface.co/datasets/datamatters24/dramvalue-whisky-prices), [BarrelDex](https://barreldex.com/data/), [UPCitemdb](https://www.upcitemdb.com/api/) | The network denied access before a usable response. No rights, trial quota, pricing quality or redistribution permission could be confirmed. No data, images or integrations from these three ship. Review the dataset card, data terms and API terms respectively before considering use. |
+| [BarrelDex (barreldex.com)](https://barreldex.com/data/) | Attributed dated listing subset under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
+| [DramValue](https://huggingface.co/datasets/datamatters24/dramvalue-whisky-prices) | CC0 name suggestions only. Transaction history unavailable. |
 
-The two Open Food Facts services were tested using **synthetic responses**. Live server coverage is unknown. The active cloud network has the package-manager preset and no additional hosts. For live testing, apply only `world.openfoodfacts.org`, `images.openfoodfacts.org` and `prices.openfoodfacts.org` to this chat. For license review add only `huggingface.co`, `barreldex.com` and `www.upcitemdb.com`. A separate trial API host can wait until the terms are reviewed. No model endpoint is needed for the default implementation.
+See [the live audit](MILESTONE2.md) for actual API results, licensing and limitations.
 
 No verified auction, resale, current retail or historical secondary-market feed was established. Manually sourced history can be entered with a kind, date, amount and source. The Concierge explains recorded estimates times in-stock quantity, missing estimates, purchase cost and changes for the subset with both values. The user remains responsible for manual history.
 
@@ -55,7 +56,7 @@ No verified auction, resale, current retail or historical secondary-market feed 
 
 ## Models and cost controls
 
-The active provider is a small **local statistical classifier** trained on bundled examples. It selects an intent. Collection filtering, comparisons, tasting order, calculations and links are deterministic server code. It supports a limited English vocabulary and has no conversational memory. The remote and local generative adapters were tested with fixtures only. No weights, accounts or credentials are bundled.
+The default fallback is a small **local statistical classifier** trained on bundled examples. It selects an intent. Collection filtering, comparisons, tasting order, calculations and links are deterministic server code. It supports a limited English vocabulary and has no conversational memory. The optional Qwen3 adapter was tested with real weights on CPU. Cloudflare and Ollama adapters were tested with fixtures only. No weights, accounts or credentials are bundled.
 
 | Optional provider | Assessment |
 | --- | --- |

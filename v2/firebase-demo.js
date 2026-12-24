@@ -1,3 +1,9 @@
+import {
+  queueChanges,
+  collectResults,
+  reportJobs,
+  resolveJob,
+} from "./intelligence/firestore-queue.js";
 // Static, development-only build. No production configuration or remote fallback.
 import { initializeApp } from "firebase/app";
 import {
@@ -96,6 +102,10 @@ async function write(uid, owner, { base, rows }) {
         fail("Concurrent edit", 409);
     });
     if (auth.currentUser?.uid !== uid) fail("Session changed", 401);
+    // Keep large imports within the existing 400-write envelope. The owner
+    // may request individual checks later from the detail view.
+    if (uid === owner && changes.length <= 40)
+      await queueChanges(db, tx, uid, changes, a, b);
     refs.forEach((d, i) =>
       tx.set(d, {
         record: b.get(changes[i]) || { id: changes[i], deleted: true },
@@ -141,6 +151,21 @@ async function run(path, b) {
   const owner = b.owner || me;
   if (owner !== me && !(await getDoc(member(owner, me))).exists())
     fail("Access revoked");
+  if (path === "intelligence" && me === owner) {
+    const rows = await read(me);
+    return reportJobs(db, me, rows, b.id);
+  }
+  if (path === "research" && me === owner) {
+    if (
+      typeof b.id !== "string" ||
+      !b.id ||
+      b.id.includes("/") ||
+      !["retry", "choose", "dismiss"].includes(b.kind)
+    )
+      fail("Invalid research action.", 400);
+    await resolveJob(db, me, b.id, b.token, b.kind, b.choice);
+    return { ok: true };
+  }
   if (path === "load") {
     const shared = (await getDoc(pointer(me))).data()?.owner;
     const owners =
@@ -162,10 +187,16 @@ async function run(path, b) {
       )
         links.push({ id: "invite:" + issued.code, kind: "invite" });
     }
+    const rows = await read(owner);
+    const intel =
+      me === owner && rows.length
+        ? await collectResults(db, me, rows)
+        : undefined;
     return {
       me,
       owner,
-      rows: await read(owner),
+      intel,
+      rows,
       rev: Date.now(),
       owners,
       links,
@@ -173,7 +204,10 @@ async function run(path, b) {
   }
   if (path === "save") {
     await write(me, owner, b);
-    return { rev: Date.now() };
+    return {
+      rev: Date.now(),
+      intel: me === owner && b.rows.length ? { queued: 1 } : undefined,
+    };
   }
   if (owner !== me) fail("Owner only");
   if (path === "join") {

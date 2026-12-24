@@ -28,6 +28,7 @@ import {
   Camera,
   Share2,
   RefreshCw,
+  RotateCw,
   Shuffle,
   ArrowRight,
   Bookmark,
@@ -520,7 +521,7 @@ function render() {
          .join("")}</div>`
      : ""
  }
- <div id="results"></div>${!__FIREBASE__ && guest ? ci.attribution : ""}`
+ <div id="results"></div>${guest ? ci.attribution : ""}`
  }</section>`;
   if ($("#results")) {
     $("#search").oninput = (e) => {
@@ -640,7 +641,7 @@ function insights(a) {
 const labels = {
   name: "Product name",
   brand: "Brand",
-  ...(__FIREBASE__ ? {} : { mashBill: "Mash bill / ingredients" }),
+  mashBill: "Mash bill / ingredients",
   category: "Spirit category",
   type: "Spirit type",
   edition: "Edition / batch",
@@ -680,9 +681,7 @@ const input = (k) =>
         ? "date"
         : "text",
     {
-      brand: __FIREBASE__
-        ? 'required maxlength="180"'
-        : 'maxlength="180" placeholder="Optional"',
+      brand: 'maxlength="180" placeholder="Optional"',
       name: 'required maxlength="180"',
       status: 'required list="statuses"',
       category: 'list="types"',
@@ -708,10 +707,10 @@ function edit(x) {
     `<form id="editor">
  <div class="actions capture">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
  <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. Search by name or barcode offline. Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
- ${input("name")}${!__FIREBASE__ && !x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
+ ${input("name")}${!x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
  <div class="pair">${fields("brand category status qty")}</div>
  <datalist id="types">${opts(types)}</datalist><datalist id="statuses">${opts([...statuses, ...state.rows.map((x) => x.status)])}</datalist>
- <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${__FIREBASE__ ? "" : input("mashBill")}${input("source")}</details>
+ <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${input("mashBill")}${input("source")}</details>
  <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${select("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><section class="priceSearch"><h3>Price references</h3>
  <p>Check Open Prices sends just the barcode. Review dated USD observations before adding one to history. Your estimate stays unchanged.</p>
  ${btn("prices", "Check Open Prices", Search)}
@@ -747,7 +746,7 @@ function edit(x) {
         stream?.stop();
         draft = {
           ...draft,
-          ...(__FIREBASE__ ? {} : { photoCredit: undefined }),
+          photoCredit: "",
           photo: c.toDataURL("image/jpeg", 0.79),
         };
         preview();
@@ -848,7 +847,7 @@ async function readLabel() {
 
 function preview() {
   $("#preview").innerHTML = draft.photo
-    ? `<div class="row">${art(draft)}${btn("ocr", "Read label")}${btn("removePhoto", "Remove", X, "", true)}</div>`
+    ? `<div class="row">${art(draft)}${btn("ocr", "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
     : "";
 }
 function suggest(q, external) {
@@ -1081,12 +1080,7 @@ async function formSubmit(id, v) {
       status: v.status.trim(),
       history: [...(draft.history || [])],
     };
-    if (!x.name || (__FIREBASE__ && !x.brand.trim()) || !x.status)
-      throw Error(
-        __FIREBASE__
-          ? "Name, brand and status are required."
-          : "Name and status are required.",
-      );
+    if (!x.name || !x.status) throw Error("Name and status are required.");
     if (x.status === "Finished") x.qty = "0";
     else if (+x.qty === 0) x.qty = "1";
     if (amount !== "") {
@@ -1210,15 +1204,8 @@ async function restore(file) {
             String(row[header.indexOf(v)] ?? ""),
           ]),
         );
-        if (
-          row.some((v) => v != null && String(v).trim()) &&
-          (!x.name.trim() || (__FIREBASE__ && !x.brand.trim()))
-        )
-          throw Error(
-            __FIREBASE__
-              ? "A populated row is missing its brand or product name."
-              : "A populated row is missing its product name.",
-          );
+        if (row.some((v) => v != null && String(v).trim()) && !x.name.trim())
+          throw Error("A populated row is missing its product name.");
         if (x.name.trim())
           rows.push({
             ...x,
@@ -1376,10 +1363,42 @@ async function act(key) {
     stream?.stop();
     return preview();
   }
+  if (a === "rotatePhoto") {
+    const original = draft.photo,
+      form = $("#editor");
+    if (!original || !form) return;
+    if (!/^data:image\/(jpeg|webp|png);base64,/.test(original)) return;
+    const bytes = Uint8Array.from(atob(original.split(",")[1]), (c) =>
+      c.charCodeAt(0),
+    );
+    const img = await createImageBitmap(
+      new Blob([bytes], { type: original.slice(5, original.indexOf(";")) }),
+    );
+    try {
+      if (!form.isConnected || draft.photo !== original) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = img.height;
+      canvas.height = img.width;
+      const ctx = canvas.getContext("2d");
+      ctx.translate(canvas.width, 0);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(img, 0, 0);
+      draft = { ...draft, photo: canvas.toDataURL("image/jpeg", 0.92) };
+      if (
+        draft.photoCredit?.startsWith("Open Food Facts") &&
+        !draft.photoCredit.includes(" · Rotated")
+      )
+        draft.photoCredit += " · Rotated";
+      preview();
+    } finally {
+      img.close();
+    }
+    return;
+  }
   if (a === "removePhoto") {
     draft = {
       ...draft,
-      ...(__FIREBASE__ ? {} : { photoCredit: undefined }),
+      photoCredit: "",
       photo: "",
     };
     return preview();
@@ -1420,7 +1439,9 @@ async function act(key) {
     if (draft.photo && !confirm("Replace the current photo?")) return;
     draft = {
       ...draft,
-      ...(__FIREBASE__ ? {} : { photoCredit: undefined }),
+      photoCredit: item.source?.startsWith("Open Food Facts · ODbL")
+        ? item.source
+        : "",
       photo: item.photo,
     };
     const source = el.elements.source;
@@ -1451,7 +1472,9 @@ async function act(key) {
     )
       draft = {
         ...draft,
-        ...(__FIREBASE__ ? {} : { photoCredit: undefined }),
+        photoCredit: item.source?.startsWith("Open Food Facts · ODbL")
+          ? item.source
+          : "",
         photo: item.photo,
       };
     else if (
@@ -1667,7 +1690,6 @@ async function refreshNow() {
 }
 function canResearch() {
   return (
-    !__FIREBASE__ &&
     !!state.me &&
     state.me === state.owner &&
     !guest &&
@@ -1676,25 +1698,24 @@ function canResearch() {
     !review
   );
 }
-const ci = __FIREBASE__
-  ? null
-  : intelligenceUI({
-      btn,
-      icon,
-      esc,
-      api,
-      state: () => state,
-      show,
-      close,
-      modal,
-      load,
-      labels,
-      toast,
-      navigate: act,
-    });
+const ci = intelligenceUI({
+  researchOnly: __FIREBASE__,
+  btn,
+  icon,
+  esc,
+  api,
+  state: () => state,
+  show,
+  close,
+  modal,
+  load,
+  labels,
+  toast,
+  navigate: act,
+});
 let reported = false;
 function signal(kind) {
-  if (!canResearch() || reported) return;
+  if (__FIREBASE__ || !canResearch() || reported) return;
   reported = true;
   api("signal", { kind, owner: state.owner }).catch(() => {});
 }
@@ -1713,6 +1734,7 @@ window.addEventListener(
 );
 setInterval(() => {
   if (
+    !__FIREBASE__ &&
     canResearch() &&
     (state.intel?.queued || state.intel?.running || state.intel?.retry) &&
     !modal.open &&

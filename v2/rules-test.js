@@ -13,6 +13,10 @@ import {
   doc,
   collection,
   writeBatch,
+  query,
+  where,
+  limit,
+  updateDoc,
 } from "firebase/firestore";
 if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8298")
   throw Error("Run npm run test:rules with the official emulator on loopback.");
@@ -62,6 +66,68 @@ try {
   };
   await assertSucceeds(claim(manager, "manager"));
   await assertSucceeds(setDoc(bottle(manager), record));
+  const worker = env.authenticatedContext("worker").firestore();
+  const scope = (db) => doc(db, "researchGrants/worker");
+  const task = (db, uid = "owner") => doc(db, "users", uid, "research", "a");
+  const work = {
+    token: crypto.randomUUID(),
+    name: "Redbreast 12",
+    barcode: "",
+    blocked: [],
+    phase: "queued",
+    attempt: 0,
+    due: 0,
+    result: "",
+  };
+  const grantWorker = { owner: "owner", expires: Date.now() + 600000 };
+  await assertFails(setDoc(scope(worker), grantWorker));
+  await assertFails(setDoc(scope(owner), grantWorker));
+  await assertFails(setDoc(task(manager), work));
+  await assertFails(setDoc(task(owner), { ...work, notes: "private" }));
+  await assertSucceeds(setDoc(task(owner), work));
+  for (const db of [manager, worker, other, guest])
+    await assertFails(getDoc(task(db)));
+  await env.withSecurityRulesDisabled((ctx) =>
+    setDoc(scope(ctx.firestore()), grantWorker),
+  );
+  await assertFails(getDoc(bottle(worker)));
+  await assertFails(setDoc(bottle(worker), record));
+  await assertFails(getDoc(task(worker, "other")));
+  await assertSucceeds(getDoc(task(worker)));
+  await assertFails(getDocs(collection(worker, "users/owner/research")));
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(worker, "users/owner/research"),
+        where("phase", "==", "queued"),
+        limit(10),
+      ),
+    ),
+  );
+  const reply = { phase: "ready", result: "{}", attempt: 1 };
+  await assertFails(updateDoc(task(worker), { ...reply, name: "renamed" }));
+  await assertFails(
+    updateDoc(task(worker), { ...reply, token: crypto.randomUUID() }),
+  );
+  await assertFails(updateDoc(task(worker), { ...reply, phase: "applied" }));
+  await assertSucceeds(updateDoc(task(worker), reply));
+  await assertFails(updateDoc(task(worker), { ...reply, attempt: 2 }));
+  await assertFails(deleteDoc(task(worker)));
+  await env.withSecurityRulesDisabled((ctx) =>
+    setDoc(scope(ctx.firestore()), {
+      ...grantWorker,
+      expires: Date.now() - 1000,
+    }),
+  );
+  await assertFails(getDoc(task(worker)));
+  await env.withSecurityRulesDisabled((ctx) =>
+    deleteDoc(scope(ctx.firestore())),
+  );
+  await assertFails(getDoc(task(worker)));
+  await assertSucceeds(deleteDoc(task(owner)));
+  console.log(
+    "PASS research queue grant, role limits, immutable request, replay and revocation",
+  );
   await assertFails(claim(other, "other"));
   await assertSucceeds(deleteDoc(member(owner, "manager")));
   await assertFails(getDoc(bottle(manager)));

@@ -48,6 +48,17 @@ export function parseProduct(data, code) {
   const size = volume(p.quantity);
   if (!name && !brand) throw Error("No usable catalog details.");
   const known = reference.find((item) => sameCode(item.barcode, code));
+  if (/[,;]/.test(brand))
+    throw Error("Multiple brands on this listing. Check the label.");
+  const embedded = (name + " " + brand).match(
+    /\b(\d+(?:[.,]\d+)?\s*(?:ml|cl|l))\b/i,
+  )?.[1];
+  if (
+    embedded &&
+    (size || known?.size) &&
+    volume(embedded) !== (size || known.size)
+  )
+    throw Error("Label volume disagrees with the bottle size.");
   if (size && known && size !== known.size)
     throw Error("The online size conflicts with the local reference.");
   const tags =
@@ -66,7 +77,9 @@ export function parseProduct(data, code) {
   const abv =
     ["% vol", "%vol", "% vol.", "% abv", "%abv"].includes(unit) &&
     val > 0 &&
-    val <= 100
+    val <= 100 &&
+    Math.abs(val * 100 - Math.round(val * 100)) < 1e-6 &&
+    (!known?.abv || val === Number(known.abv))
       ? String(val)
       : "";
   return {
@@ -101,8 +114,20 @@ export function productURL(code) {
     ".json?fields=code,product_name,product_name_en,brands,quantity,categories,categories_tags,nutriments,image_front_url,image_front_small_url"
   );
 }
-export async function productImage(p) {
-  for (const url of new Set([p.image_front_url, p.image_front_small_url])) {
+// Restrict front-image paths to the exact product. Reject tracking URLs and
+// cross-product substitutions even when they share the official CDN.
+export function frontImages(p, code) {
+  const urls = new Set([p.image_front_url, p.image_front_small_url]);
+  return [...urls].filter((url) => {
+    if (typeof url !== "string") return false;
+    const match = url.match(
+      /^https:\/\/images\.openfoodfacts\.org\/images\/products\/([0-9/]+)\/front_[a-z_]+\.\d+\.\d+\.(?:jpg|png|webp)$/i,
+    );
+    return !!match && sameCode(match[1].replaceAll("/", ""), code);
+  });
+}
+export async function productImage(p, code) {
+  for (const url of frontImages(p, code)) {
     if (
       typeof url !== "string" ||
       !url.startsWith("https://images.openfoodfacts.org/images/products/")
@@ -153,7 +178,7 @@ export async function lookup(code) {
     const data = await r.json();
     if (data.status === 0) continue;
     const item = parseProduct(data, code);
-    const photo = await productImage(data.product);
+    const photo = await productImage(data.product, code);
     if (photo) {
       item.photo = photo;
       item.source += " · photo © Open Food Facts contributors · CC BY-SA 3.0";
