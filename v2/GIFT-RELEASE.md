@@ -2,7 +2,13 @@
 
 Source milestone: `7545761`. The modern preview design is accepted. This branch keeps its styling and prioritizes collection utility. Tasting suggestions are not featured in the main UI; tasting fields and existing backend behavior remain compatible. No changes to the live site, Firebase, production user data, billing, or permanent background hosting are included.
 
-## Next release tasks (not completed)
+## Current decision · 24 December 2026
+
+**Ready for an isolated hosted rehearsal. Production release remains on hold.** The tested application commit is [`b9f371f`](https://github.com/thecovertsocial/thecovertsocial.github.io/commit/b9f371f5368e7fe9591080e1c9c1117eb109c571). [GitHub Actions run 51639000411](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51639000411) passed both the browser and Firebase jobs. This branch contains the static build and staging configuration template. No staging site or permanent live URL was provisioned.
+
+**Next decision for the coordinator** — Authorize an existing separate, zero-billing Spark project for hosted testing or arrange one through the owner. Use only synthetic accounts. The remaining checks are listed under [Release gates](#release-gates). No paid AI, auction feed, permanent server or live account access is needed for these checks. Leave the existing website, Firebase rules, production users and main branch untouched.
+
+## Original coordinator brief
 
 1. Keep the current production client and its URL in service until the replacement is tested. The accepted Node preview and Firebase loopback build are not deployable production clients.
 2. Prepare a static staging build using **a separate, authorized Firebase Spark project**. Preserve the V1 bottle document wrapper and UID, never rewrite existing records merely by loading, keep tombstones and unknown custom fields. Avoid database credentials in Git, browser bundles, logs or chat.
@@ -24,7 +30,7 @@ Commit test evidence and new blockers to this document or a linked report so the
 
 ## Engineering handoff · 24 December 2026
 
-**Status** — Core gift candidate implemented in isolation from branch tip `55d545f`. This section supersedes the original task list above. No production access, application changes at the repository root, deployment, project creation, customer data, paid service or new credentials were required. Use the gift build below. The older Node preview and Firebase research demo have separate data and permission models.
+**Status** — Core gift candidate implemented in isolation from branch tip `55d545f`. The implementation and test results below update the original task list above. No production access, application changes at the repository root, deployment, project creation, customer data, paid service or new credentials were required. Use the gift build below. The older Node preview and Firebase research demo have separate data and permission models.
 
 ### What changed
 
@@ -43,6 +49,25 @@ Use Node 24, Java 21, Python 3, Chromium and the v2 lockfile. From `v2/`, run `n
 - Passed the existing 21 regression groups, including inventory, sharing, offline merge, recovery, JSON/Excel, barcode decoding, simulated camera, accessibility and the collector-first gallery. The dependency audit reported no vulnerabilities.
 - Passed the additional gift integration with the official Auth emulator and Hidane as the Firestore protocol stand-in. The V1-created account, nested custom field and existing guest token survived use in V2. Initial V2 login and reload left the original document and update time unchanged. V1 received a V2 favorite. Its quantity change from two to four arrived through V2 live sync. A first test raced V1's IndexedDB commit. The test now waits for the actual persisted baseline and verifies the cloud value.
 - Also passed device-side Redbreast 12 completion, ambiguous Four Roses, preserving a manual correction, barcode matching, guest projection, manager publication, two valid invitations, manager and guest revocation, offline restart and queued save, JSON backup, stale restore refusal, email reset and replay denial. Synthetic browser traffic was confined to loopback. Hidane cannot enforce rules. Google emulator verification is recorded separately in Actions.
+
+### Final verification · 24 December 2026
+
+| Check | Result and limitations |
+| --- | --- |
+| [First implementation](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51637520953) and [hardened candidate](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51639000411) | Both jobs passed on each code commit. GitHub ran Google’s Auth and Firestore emulators, including the [gift permission tests](gift-rules-test.js) and [V1/V2 browser scenario](gift-test.js). These exercise a synthetic contract fixture inferred from the existing clients and coordinator review. They do not certify the exact deployed rules. |
+| Core regression | 21 groups passed locally. The audit returned zero known vulnerabilities. Mobile, tablet, desktop, accessibility, export, recovery, simulated camera and the 19-screen gallery were included. The gift client also decoded an Eagle Rare UPC image from an offline restart. |
+| Sharing | An already-open guest view received a republished list, hid it offline, recovered on reconnect and cleared on revocation. A new manager appeared for the owner without manual refresh. Manager revocation locked the open manager session. The classic client and gift client exchanged edits while preserving the nested test field. |
+| Identification | Exact Redbreast 12 completion, ambiguous Four Roses, manual corrections, cancellation of conflicting suggestions, Buffalo Trace barcode and offline scanning passed. Results are label suggestions for review. The catalog does not provide universal identification, current valuations or guaranteed photographs. |
+| Staging bootstrap | A test reproduced a rejected configuration caused by serializing a derived Auth domain. The build now writes exactly the three public client fields and derives the domain in the browser. `npm run test:staging` intercepts all requests locally. Both supported HTTPS origins reached sign-in. An unexpected hostname, HTTP, a different project, invalid types, extra keys and malformed input were rejected. The test also checks error redaction. No hosted login or live email delivery is claimed. |
+| Static hosting | With placeholder identifiers, the local Firebase Hosting emulator served all 30 tested paths byte-for-byte. MIME types, referrer policy, frame protection, camera permissions and cache headers were checked. Source files, the rules fixture, .env and package metadata returned 404. [gift-hosting.json](gift-hosting.json) has only a Hosting section and publishes only the generated staging directory when explicitly used. No deployment was run. |
+| Performance and network | Deferring scanner and QR code libraries reduced the main, uncompressed JS file from about 571 KiB to 74 KiB. Firebase is a separate chunk. The full offline installation remains about 8.8 MiB including OCR. On disconnect, Firestore WebChannel attempted a connectivity GIF. The browser now blocks it by content security policy. The local browser test rejects any external traffic and distinguishes that browser-blocked image attempt. |
+| Offline upgrade rehearsal | Passed on mobile-sized Chromium in a separate two-build test. An interrupted install left the old shell active. Forcing HTTP 503 on catalog.bin reproduced the interruption. After reconnect and retry, all 28 emulator assets finished installing. The previous form stayed open until the tab closed. The next offline launch and reload used the new version, removed the obsolete scoped cache and kept an unrelated cache. This additional smoke test and the Hosting emulator smoke test above were local, outside Actions. |
+
+### Hosted staging handoff
+
+- In the separate reviewed Spark project, confirm email/password Auth, Firestore access controls and quota. The development ID must match the staging allowlist in [gift-config.js](gift-config.js). Public web identifiers select a project. They do not authorize access. Verify all three against that project's web app before use. Never substitute a service account. A Hosting URL is reachable by anyone who knows it unless separate access controls are in place.
+- Run the commands under [Reproduce without a live project](#reproduce-without-a-live-project). Then supply the external client file described below to `npm run build:staging`. Check that the project and target match. Use only `gift-staging/` with the isolated Hosting configuration for an authorized rehearsal. Do not upload the repository, the emulator build, placeholder project values or a database backup.
+- On iPhone, open the approved HTTPS address in Safari, choose **Share → Add to Home Screen**, enable **Open as Web App** if offered, then tap **Add**. Launch from the new icon, sign in with a synthetic account and leave it connected for initial caching. Enable the offline copy only on a private device. After testing an update, allow the download to finish, close all tabs and the installed app, then relaunch. Verify that an interrupted update keeps the previous version usable until a successful online retry.
 
 ### Release gates
 
