@@ -1,4 +1,5 @@
-// Verify the independent V1 compatibility fixture only, never production.
+// Loopback only. Test the compatibility fixture and the separate staging policy.
+const staging = process.argv.includes("--staging");
 import {
   initializeTestEnvironment,
   assertFails as no,
@@ -22,10 +23,14 @@ const env = await initializeTestEnvironment({
   firestore: {
     host: "127.0.0.1",
     port: 8398,
-    rules: readFileSync("gift-compat.rules", "utf8"),
+    rules: readFileSync(
+      staging ? "gift-staging.rules" : "gift-compat.rules",
+      "utf8",
+    ),
   },
 });
 try {
+  await env.clearFirestore();
   const [owner, manager, other] = ["owner", "manager", "other"].map((uid) =>
     env.authenticatedContext(uid).firestore(),
   );
@@ -72,6 +77,70 @@ try {
     expires: Date.now() + 7 * 86400000,
     usedBy: "",
   };
+  if (staging) {
+    const sample = record.record;
+    for (const invalid of [
+      { id: "other" },
+      { name: "  " },
+      { brand: "a".repeat(181) },
+      { qty: "1.5" },
+      { qty: -1 },
+      { abv: "101" },
+      { proof: 201 },
+      { rating: 6 },
+      { age: "two" },
+      { photo: "https://example.invalid/image" },
+      { notes: "x".repeat(20001) },
+      { price: false },
+      { custom: [] },
+      { favorite: "no" },
+      { history: "none" },
+      { history: Array(501).fill({}) },
+      { owner: "other" },
+      { extension: { rack: "changed" } },
+      { deleted: true, name: "retained" },
+    ]) {
+      await no(setDoc(bottle(owner), { record: { ...sample, ...invalid } }));
+    }
+    await no(setDoc(bottle(owner), { record: sample, admin: true }));
+    await no(
+      setDoc(doc(owner, "users/owner/bottles/ghost"), {
+        record: { id: "ghost", deleted: true },
+      }),
+    );
+    await yes(
+      setDoc(bottle(owner), {
+        record: {
+          ...sample,
+          qty: "2",
+          proof: "100.5",
+          abv: "50.25",
+          photo: "data:image/jpeg;base64,YWJj",
+          history: [],
+        },
+      }),
+    );
+    await no(getDocs(collection(other, "users/owner/bottles")));
+    await no(getDocs(collection(guest, "users/owner/bottles")));
+    await no(setDoc(ptr(owner), { token }));
+    await no(
+      setDoc(view(owner), { owner: "owner", rows: [], updated: Date.now() }),
+    );
+    await no(setDoc(inv(owner, "not-a-code"), invite));
+    await no(setDoc(inv(other, code), invite));
+    const expired = "e".repeat(48);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(inv(db, expired), {
+        ...invite,
+        expires: Date.now() - 60000,
+      });
+      await setDoc(member(db, "other"), { role: "manager", code });
+    });
+    await no(getDoc(bottle(other)));
+    await no(join(manager, "manager", expired));
+    await no(getDoc(inv(manager, expired)));
+  }
   await yes(setDoc(inv(owner, code), invite));
   await yes(setDoc(inv(owner, "2".repeat(48)), invite));
   await no(
@@ -83,7 +152,34 @@ try {
   await no(updateDoc(inv(manager, code), { usedBy: "manager" }));
   await no(setDoc(member(manager, "manager"), { role: "manager", code }));
   await no(getDocs(collection(other, "invites")));
+  if (staging) {
+    const link = doc(manager, "users/manager/shared/current");
+    const part = writeBatch(manager);
+    part.set(link, { owner: "owner", code });
+    part.update(inv(manager, code), { usedBy: "manager" });
+    await no(part.commit());
+    const wrong = writeBatch(manager);
+    wrong.set(link, { owner: "owner", code });
+    wrong.set(member(manager, "manager"), { role: "owner", code });
+    wrong.update(inv(manager, code), { usedBy: "manager" });
+    await no(wrong.commit());
+    await no(updateDoc(inv(owner, code), { expires: Date.now() + 86400000 }));
+    await no(getDoc(inv(guest, code)));
+  }
   await yes(join(manager, "manager", code));
+  if (staging) {
+    await no(getDoc(inv(other, code)));
+    await no(updateDoc(member(manager, "manager"), { role: "owner" }));
+    await no(
+      setDoc(inv(manager, "9".repeat(48)), { ...invite, owner: "manager" }),
+    );
+    await no(
+      setDoc(doc(manager, "users/owner/bottles/new"), {
+        record: { ...record.record, id: "new" },
+      }),
+    );
+    await no(deleteDoc(doc(manager, "users/manager/shared/current")));
+  }
   await no(join(other, "other", code));
   await yes(setDoc(bottle(manager), record));
   await no(deleteDoc(member(manager, "manager")));
@@ -108,18 +204,41 @@ try {
   await no(getDocs(collection(guest, "guestViews")));
   await no(deleteDoc(view(guest)));
   await no(getDoc(ptr(other)));
+  if (staging) {
+    await no(deleteDoc(ptr(owner)));
+    await no(deleteDoc(view(owner)));
+    await no(setDoc(ptr(owner), { token: "b".repeat(48) }));
+    await no(publish(owner, { owner: "other" }));
+    await no(publish(manager, { updated: 0 }));
+    await no(publish(owner, { rows: "no" }));
+    await no(publish(owner, { rows: Array(20001).fill(0) }));
+    await no(publish(owner, { private: true }));
+    await no(getDoc(doc(guest, "guestViews/short")));
+  }
   await yes(deleteDoc(member(owner, "manager")));
   await no(getDoc(bottle(manager)));
   await no(getDoc(ptr(manager)));
   await no(publish(manager));
   await no(join(manager, "manager", "2".repeat(48)));
-  await yes(deleteDoc(view(owner)));
-  await yes(deleteDoc(ptr(owner)));
+  if (staging) {
+    await no(setDoc(bottle(manager), record));
+    await no(deleteDoc(view(manager)));
+    const revoke = writeBatch(owner);
+    revoke.delete(view(owner));
+    revoke.delete(ptr(owner));
+    await yes(revoke.commit());
+    await no(getDoc(view(guest)));
+  } else {
+    await yes(deleteDoc(view(owner)));
+    await yes(deleteDoc(ptr(owner)));
+  }
   await yes(setDoc(bottle(owner), { record: { id: "a", deleted: true } }));
   await no(setDoc(bottle(owner), record));
   await no(deleteDoc(bottle(owner)));
   console.log(
-    "PASS fixture rules for V1 wrappers, atomic join, seven-day limits, guest privacy, manager rights, revocation and tombstones",
+    "PASS " +
+      (staging ? "staging" : "fixture") +
+      " rules for V1 wrappers, atomic join, seven-day limits, guest privacy, manager rights, revocation and tombstones",
   );
 } finally {
   await env.cleanup();

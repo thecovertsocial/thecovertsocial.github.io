@@ -1,0 +1,182 @@
+// Covert Dev Gift only. This file is separate from both emulator fixtures.
+// Unmatched paths, including research grants, are denied.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && database == '(default)';
+    }
+    function self(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function token(t) {
+      return t is string && t.matches('^[a-f0-9]{48}$');
+    }
+    function pointer(uid) {
+      return /databases/$(database)/documents/users/$(uid)/shared/current;
+    }
+    function member(owner, uid) {
+      return /databases/$(database)/documents/users/$(owner)/members/$(uid);
+    }
+    function publisher(owner) {
+      return /databases/$(database)/documents/users/$(owner)/guest/current;
+    }
+    function manager(owner, uid) {
+      let m = get(member(owner, uid)).data;
+      let p = get(pointer(uid)).data;
+      return m.role == 'manager' && token(m.code) && p.owner == owner && p.code == m.code;
+    }
+    function manages(owner) {
+      return self(owner) || (signedIn() && manager(owner, request.auth.uid));
+    }
+
+    // V1 serializes form numbers as strings. Accept bounded numeric forms too.
+    function text(v, n) {
+      return v is string && v.size() <= n;
+    }
+    function numberField(v, maximum) {
+      return v == '' || (v is number && v >= 0 && v <= maximum) ||
+        (v is string && v.matches('^[0-9]{1,12}([.][0-9]{1,8})?$') && float(v) <= maximum);
+    }
+    function quantity(v) {
+      return (v is int && v >= 0 && v <= 99999) ||
+        (v is string && v.matches('^[0-9]{0,5}$'));
+    }
+    function photo(v) {
+      return text(v, 850000) &&
+        (v == '' || v.matches('^data:image/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+    function allowedFields() {
+      return ['id','name','brand','category','type','edition','age','year','proof','abv',
+        'size','qty','distillery','country','region','status','price','value','date',
+        'location','rating','notes','favorite','photo','barcode','source','custom','tasting',
+        'valueSource','confidence','history','addedAt','mashBill','photoCredit'];
+    }
+    function detail(b) {
+      return text(b.get('category',''), 180) && text(b.get('type',''), 500) &&
+        text(b.get('edition',''), 500) && text(b.get('distillery',''), 500) &&
+        text(b.get('country',''), 180) && text(b.get('region',''), 180) &&
+        text(b.get('status',''), 180) && text(b.get('date',''), 32) &&
+        text(b.get('location',''), 500) && text(b.get('barcode',''), 32) &&
+        text(b.get('source',''), 4000) && text(b.get('valueSource',''), 2000) &&
+        text(b.get('photoCredit',''), 2000) && text(b.get('confidence',''), 100) &&
+        text(b.get('mashBill',''), 4000) && text(b.get('custom',''), 12000) &&
+        text(b.get('tasting',''), 12000) && text(b.get('notes',''), 20000);
+    }
+    function active(b) {
+      let h = b.get('history', []);
+      return !('deleted' in b) && text(b.brand,180) && b.brand.matches('.*[^\\s].*') &&
+        text(b.name,180) && b.name.matches('.*[^\\s].*') &&
+        quantity(b.get('qty','')) && numberField(b.get('abv',''),100) &&
+        numberField(b.get('proof',''),200) && numberField(b.get('rating',''),5) &&
+        numberField(b.get('age',''),999) && numberField(b.get('year',''),9999) &&
+        numberField(b.get('size',''),1000000) && numberField(b.get('price',''),999999999999) &&
+        numberField(b.get('value',''),999999999999) && b.get('favorite',false) is bool &&
+        h is list && h.size() <= 500 && photo(b.get('photo','')) && detail(b);
+    }
+    function wrapper(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['record']) && d.record is map && d.record.id == id &&
+        id.size() <= 180 && d.record.keys().size() <= 64;
+    }
+    function createBottle(owner, id) {
+      let b = request.resource.data.record;
+      // A staging owner may import a bounded legacy extension. A manager
+      // cannot introduce extension fields. Later edits retain existing keys.
+      return wrapper(id) && active(b) &&
+        (b.keys().hasOnly(allowedFields()) ||
+         (self(owner) && b.keys().hasOnly(allowedFields().concat(['extension'])) &&
+          b.extension is map && b.extension.keys().size() <= 32));
+    }
+    function editBottle(id) {
+      let b = request.resource.data.record;
+      let old = resource.data.record;
+      return wrapper(id) && old.id == id && !('deleted' in old) &&
+        ((b.keys().hasOnly(['id','deleted']) && b.deleted == true) ||
+         (b.diff(old).affectedKeys().hasOnly(allowedFields()) && active(b)));
+    }
+    match /users/{owner}/bottles/{id} {
+      allow read: if manages(owner);
+      allow create: if manages(owner) && createBottle(owner, id);
+      allow update: if manages(owner) && editBottle(id);
+    }
+
+    // One transaction must create BOTH facts and consume the invitation.
+    // An old pointer survives revocation and cannot be reused to rejoin.
+    function taking(owner, uid, c) {
+      let path = /databases/$(database)/documents/invites/$(c);
+      let before = get(path).data;
+      return self(uid) && uid != owner && token(c) && before.owner == owner &&
+        before.usedBy == '' && before.expires > request.time.toMillis() &&
+        getAfter(path).data.usedBy == uid;
+    }
+    function joinComplete(c, uid) {
+      let owner = resource.data.owner;
+      let p = getAfter(pointer(uid)).data;
+      let m = getAfter(member(owner, uid)).data;
+      return token(c) && uid != owner && resource.data.usedBy == '' &&
+        resource.data.expires > request.time.toMillis() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy']) &&
+        request.resource.data.usedBy == uid &&
+        !exists(pointer(uid)) && !exists(member(owner, uid)) &&
+        p.owner == owner && p.code == c && m.role == 'manager' && m.code == c;
+    }
+    match /users/{uid}/shared/current {
+      allow get: if self(uid);
+      allow create: if self(uid) && request.resource.data.keys().hasOnly(['owner','code']) &&
+        taking(request.resource.data.owner, uid, request.resource.data.code);
+    }
+    match /users/{owner}/members/{uid} {
+      allow get: if self(owner) || self(uid);
+      allow list, delete: if self(owner);
+      allow create: if self(uid) && request.resource.data.keys().hasOnly(['role','code']) &&
+        request.resource.data.role == 'manager' && taking(owner, uid, request.resource.data.code);
+    }
+    match /invites/{c} {
+      allow get: if signedIn() && token(c) &&
+        (self(resource.data.owner) || (resource.data.usedBy == '' &&
+          resource.data.expires > request.time.toMillis()));
+      allow create: if token(c) && self(request.resource.data.owner) &&
+        !exists(pointer(request.auth.uid)) &&
+        request.resource.data.keys().hasOnly(['owner','expires','usedBy']) &&
+        request.resource.data.usedBy == '' && request.resource.data.expires is int &&
+        request.resource.data.expires > request.time.toMillis() &&
+        request.resource.data.expires <= request.time.toMillis() + 604860000;
+      allow update: if signedIn() && joinComplete(c, request.auth.uid);
+    }
+
+    // Owners and managers are trusted publishers. The V1 array is projected
+    // by the client. Rules cannot loop over arbitrary lists or redact fields.
+    function view(t) {
+      return /databases/$(database)/documents/guestViews/$(t);
+    }
+    function paired(owner, t) {
+      return token(t) && getAfter(view(t)).data.owner == owner;
+    }
+    function publish(t) {
+      let d = request.resource.data;
+      return token(t) && d.keys().hasOnly(['owner','rows','updated']) &&
+        d.owner is string && manages(d.owner) && d.rows is list && d.rows.size() <= 20000 &&
+        d.updated is int && d.updated >= request.time.toMillis() - 600000 &&
+        d.updated <= request.time.toMillis() + 60000 &&
+        getAfter(publisher(d.owner)).data.token == t;
+    }
+    match /users/{owner}/guest/current {
+      allow get: if manages(owner);
+      allow create, update: if manages(owner) &&
+        request.resource.data.keys().hasOnly(['token']) &&
+        (resource == null || resource.data.token == request.resource.data.token) &&
+        paired(owner, request.resource.data.token);
+      allow delete: if manages(owner) && !existsAfter(view(resource.data.token));
+    }
+    match /guestViews/{t} {
+      allow get: if database == '(default)' && token(t) &&
+        get(publisher(resource.data.owner)).data.token == t;
+      allow create: if publish(t);
+      allow update: if resource.data.owner == request.resource.data.owner && publish(t);
+      allow delete: if manages(resource.data.owner) &&
+        get(publisher(resource.data.owner)).data.token == t &&
+        !existsAfter(publisher(resource.data.owner));
+    }
+  }
+}

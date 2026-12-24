@@ -2,7 +2,13 @@
 
 Source milestone: `7545761`. The modern preview design is accepted. This branch keeps its styling and prioritizes collection utility. Tasting suggestions are not featured in the main UI; tasting fields and existing backend behavior remain compatible. No changes to the live site, Firebase, production user data, billing, or permanent background hosting are included.
 
-## Current decision · 24 December 2026
+## Hosted staging work · 24 December 2026
+
+The coordinator's [Spark setup](#coordinator-staging-setup--24-december-2026) supersedes the project request below. Work is confined to `covert-dev-gift`. **No deployment yet.** The CLI reported no authenticated session. The Cloud proxy returned HTTP 403 before reaching the Firebase management API and staging origin. A restricted network draft is saved for the environment owner. No keys or login codes are required in GitHub or chat.
+
+A new [staging policy](gift-staging.rules) and rules-only [deployment configuration](gift-staging.json) are ready for emulator review. The CI workflow exercises both the original compatibility fixture and the new policy in the isolated emulator, including old and new client interoperability. Do not deploy the fixture. Await test results, authenticated target verification and a fresh no-billing check before each deploy.
+
+## Previous decision · 24 December 2026
 
 **Ready for an isolated hosted rehearsal. Production release remains on hold.** The tested application commit is [`b9f371f`](https://github.com/thecovertsocial/thecovertsocial.github.io/commit/b9f371f5368e7fe9591080e1c9c1117eb109c571). [GitHub Actions run 51639000411](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51639000411) passed both the browser and Firebase jobs. This branch contains the static build and staging configuration template. No staging site or permanent live URL was provisioned.
 
