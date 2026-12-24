@@ -500,9 +500,10 @@ try {
   await act(p, "ask");
   await screen("06-ask");
   await audit();
+  assert.equal(await p.getByRole("button", {name: "Suggest a tasting flight"}).count(), 0);
   await act(p, "prompt:1");
   await p.locator(".ci-reply").waitFor();
-  await screen("07-flight");
+  await screen("07-comparison");
   await act(p, "close");
   await p.setViewportSize({ width: 320, height: 740 });
   await screen("08-small");

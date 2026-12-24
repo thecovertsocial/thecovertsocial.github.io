@@ -18,7 +18,6 @@ function safeURL(raw) {
 }
 const prompts = [
   "Summarize my collection",
-  "Suggest a tasting flight",
   "Compare two bottles",
   "Explain my estimates",
   "How do I share?",
@@ -96,12 +95,12 @@ export function intelligenceUI({
       "Covert Intelligence",
       tabs("ask") +
         `<section class="ci-body">
-   <div class="ci-intro">${askIcon}<h3>What’s on your shelf?</h3><p>Ask about your collection, plan a tasting or find a feature.</p></div>
+   <div class="ci-intro">${askIcon}<h3>What’s on your shelf?</h3><p>Find bottles, compare details, understand recorded values or get help managing your collection.</p></div>
    <div class="ci-prompts">${prompts.map((q, i) => btn("prompt:" + i, q)).join("")}</div>
    <div id="conversation" role="log" aria-label="Concierge answers" aria-live="polite"></div>
    <form id="askForm">${state().cloudAvailable ? '<label class="check"><input type="checkbox" name="allowCloud">Let Cloudflare classify filtered keywords for this question</label>' : ""}
    <div class="ci-message"><input name="question" type="text" aria-label="Ask about your collection" autocomplete="off" placeholder="Ask the concierge…" maxlength="400" required><button type="submit" aria-label="Send question" class="primary">${icon(ArrowUp)}</button></div>
-   <p class="ci-note">${state().chatAvailable ? "Local Qwen3 · Tasting advice can be wrong. Close to start a new chat." : "Private by default · Answers use saved records."}</p></form>
+   <p class="ci-note">${state().chatAvailable ? "Local Qwen3 · Suggestions can be wrong. Collection facts use saved records." : "Private by default · Answers use saved records."}</p></form>
    </section>`,
     );
     modal.querySelector("#askForm").addEventListener("focusin", fitChat);

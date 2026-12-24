@@ -636,7 +636,7 @@ function insights(a) {
  <p>In stock only. Change compares the ${total(paired)} bottles with both a cost and a valuation.</p>
  <div class="panels report"><section><h2>By spirit</h2>${list.length ? `<div class="breakdown"><div class="donut" style="background:conic-gradient(${slices.join(",")})"><span>${total(a)}<small>Bottles</small></span></div><div>${list.map(([title, n], i) => `<div class="legend"><i style="background:${colors[i % colors.length]}"></i>${esc(title)}<b>${n}</b></div>`).join("")}</div></div>` : "<p>Your breakdown appears when you add a bottle.</p>"}</section>
  <section><h2>Most valuable</h2>${top.map((x) => `<button class="rank" data-act="view:${state.rows.indexOf(x)}"><span>${esc(x.name)}<span class="track"><i style="width:${(100 * Number(x.value)) / (Number(top[0].value) || 1)}%"></i></span></span>${money(x.value)}</button>`).join("") || "<p>Enter an estimated value to see the ranking per bottle.</p>"}</section></div>
- <h2>Tasting room</h2><div class="actions">${btn("blind", "Blind tasting", Shuffle)}${btn("random", "Random bottle", Wine)}${btn("compare", "Compare (" + comp.length + ")", Library)}</div>`;
+ <h2>Compare bottles</h2><div class="actions">${btn("compare", "Compare (" + comp.length + ")", Library)}</div>`;
 }
 const labels = {
   name: "Product name",
@@ -715,7 +715,7 @@ function edit(x) {
  <p>Check Open Prices sends just the barcode. Review dated USD observations before adding one to history. Your estimate stays unchanged.</p>
  ${btn("prices", "Check Open Prices", Search)}
  <div id="quotes" aria-live="polite"></div></section><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
- <details><summary>Tasting & organization</summary>${select("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
+ <details><summary>Organization & notes</summary>${select("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
  <footer>${x ? "" : '<label class="check"><input type="checkbox" id="batch">Scan another after saving</label>'}${submit("Save bottle")}</footer></form>`,
   );
   preview();

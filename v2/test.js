@@ -132,7 +132,7 @@ try {
   await p.getByText("Purchase & valuation").click();
   await fill("price", "20");
   await fill("value", "35");
-  await p.getByText("Tasting & organization").click();
+  await p.getByText("Organization & notes").click();
   await fill("notes", "PRIVATE_TEST");
   await submit();
   await wait("article");
