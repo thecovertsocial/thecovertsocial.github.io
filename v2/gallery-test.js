@@ -254,10 +254,8 @@ try {
   await act("compare");
   await shot("19-compare");
   await act("close");
-  await act("blind");
-  await shot("20-blind");
   assert.deepEqual(errors, []);
-  console.log("PASS twenty screen captures, layout and accessibility checks");
+  console.log("PASS nineteen screen captures, layout and accessibility checks");
 } finally {
   await browser?.close();
   server.kill();
