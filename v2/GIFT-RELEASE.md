@@ -1,6 +1,20 @@
 # Gift release candidate — collector-first
 
-Source milestone: `7545761`. The modern preview design is accepted. This branch keeps its styling and prioritizes collection utility. Tasting suggestions are not featured in the main UI; tasting fields and existing backend behavior remain compatible. No changes to the live site, Firebase, production user data, billing, or permanent background hosting are included.
+Source milestone `7545761`. The modern preview design is accepted. This branch prioritizes the collection and preserves tasting fields. Production remains unchanged.
+
+## Hosted staging is live · 25 December 2026
+
+**[Open Covert Social staging](https://covert-dev-gift.web.app/)** in Safari. The website is publicly reachable and uses a separate account system. Use a new test account, a unique test password and synthetic inventory only. Keep real account credentials, backups, photos and customer information out of staging. Do not send anyone an invitation or guest link containing real information.
+
+The [release runner](ops/gift-spark.js) published only the reviewed Firestore policy and static Hosting files to `covert-dev-gift` from `1650756` (application code at `bec0188`). It checked project identity, Spark billing disabled with no linked account, registered app, password sign-in, default Hosting site and the Standard database in us-east4. The original deny-all policy was replaced on staging only. The retrieved active rules matched [the reviewed file](gift-staging.rules) before and after Hosting publication. The [rules review](ops/gift-rules-audit.json) and [official emulator run](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51803559867) cover staging. Independent human sign-off and a production rules decision remain separate.
+
+The HTTPS root returned 200. All 29 hosted files matched the local build byte for byte. The site sent the configured frame, referrer, MIME, camera and cache headers. Chromium checks at 375 × 812, 820 × 1180 and 1440 × 900 showed the sign-in screen without horizontal overflow. All three activated the service worker, cached 29 public requests, showed a locked screen offline without a session and returned to sign-in on retry.
+
+The first hosted two-account run passed registration, Redbreast 12 completion, save and reload, a trusted offline edit, reconnect, JSON backup, guest privacy, manager join and quantity sync, both revocations, deletion and account cleanup. Each successful run intentionally leaves synthetic Firestore records including a tombstone, a consumed invitation and a locked membership pointer. No bulk operations or production reads were used.
+
+### Earlier checkpoints
+
+The following dated entries record progress. Pending network, CLI and staging deployment items in those entries are resolved. Do not repeat deployment for physical testing.
 
 ## Staging network restored · 25 December 2026
 

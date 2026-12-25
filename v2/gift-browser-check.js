@@ -4,6 +4,9 @@
 import { launchBrowser } from "./ops/gift-chromium.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+import { readSheet } from "read-excel-file/node";
+import bwip from "bwip-js";
 import { check, id, origin as stage } from "./ops/gift-target.js";
 
 const local = "http://127.0.0.1:4293/gift";
@@ -22,6 +25,12 @@ const submit = (p, form) =>
 const set = (p, k, value) => p.locator('[name="' + k + '"]').fill(value);
 const row = (p) =>
   p.locator("article").filter({ hasText: "Redbreast 12" }).first();
+async function download(p, action) {
+  const result = p.waitForEvent("download");
+  await act(p, action);
+  return readFileSync(await (await result).path());
+}
+const idle = (p) => p.locator("main[aria-busy]").waitFor({ state: "detached" });
 
 export async function exercise({
   origin = local,
@@ -159,22 +168,55 @@ export async function exercise({
     await p.context().setOffline(true);
     await p.reload();
     await row(p).waitFor();
+    step = "offline UPC photo";
+    await act(p, "Add bottle");
+    await p.locator("#photo").setInputFiles({
+      name: "barcode.png",
+      mimeType: "image/png",
+      buffer: await bwip.toBuffer({
+        bcid: "upca",
+        text: "088004021344",
+        scale: 4,
+        height: 25,
+        padding: 20,
+        backgroundcolor: "FFFFFF",
+      }),
+    });
+    await p.waitForFunction(
+      () =>
+        document.querySelector('#editor [name="name"]')?.value ===
+        "Eagle Rare 10 Year",
+    );
+    check((await p.inputValue('[name="size"]')) === "750", "UPC size");
+    await idle(p);
+    await act(p, "close");
+    step = "offline sync";
     await act(p, "fav:0");
     await p.locator(".liked").first().waitFor();
+    await idle(p);
     await p.context().setOffline(false);
     await p.waitForFunction(() => !document.querySelector(".syncState"));
     await p.reload();
     await p.locator(".liked").first().waitFor();
     step = "backup";
     await act(p, "Settings");
-    const download = p.waitForEvent("download");
-    await act(p, "backup");
-    const backup = JSON.parse(readFileSync(await (await download).path()));
+    const original = await download(p, "backup");
+    const backup = JSON.parse(original);
     check(
       backup.length === 1 &&
         backup[0].notes === "SYNTHETIC_PRIVATE" &&
         backup[0].favorite === true,
       "backup after offline sync",
+    );
+    step = "Excel export";
+    const [header, values, ...extra] = await readSheet(
+      await download(p, "excel"),
+    );
+    check(
+      !extra.length &&
+        values[header.indexOf("Product name")] === backup[0].name &&
+        values[header.indexOf("Personal notes")] === "SYNTHETIC_PRIVATE",
+      "Excel contents",
     );
     step = "guest privacy";
     await submit(p, "guest");
@@ -185,6 +227,32 @@ export async function exercise({
       "guest token route",
     );
     await act(p, "close");
+    // Read only the publication this run just created, without a user session.
+    // The rendered dialog alone cannot establish what was publicly shared.
+    const database = live
+      ? "https://firestore.googleapis.com/v1/projects/" + id
+      : "http://127.0.0.1:8398/v1/projects/demo-covert-gift";
+    const publication = () =>
+      client.request.get(
+        database +
+          "/databases/(default)/documents/guestViews/" +
+          new URL(link).hash.slice(1),
+        { maxRedirects: 0, timeout: 15000 },
+      );
+    const published = await publication();
+    check(published.ok(), "guest snapshot available");
+    const { fields } = await published.json();
+    const rows = fields.rows.arrayValue.values;
+    const visible = rows[0].mapValue.fields;
+    check(
+      rows.length === 1 &&
+        visible.name.stringValue === backup[0].name &&
+        !JSON.stringify(fields).includes("SYNTHETIC_PRIVATE") &&
+        ["notes", "price", "value", "photo", "qty", "location", "custom"].every(
+          (key) => !(key in visible),
+        ),
+      "guest snapshot privacy",
+    );
     const guest = await page(link);
     await row(guest).waitFor();
     await act(guest, "view:0");
@@ -223,6 +291,26 @@ export async function exercise({
     await guest.getByText(/Showcase unavailable/).waitFor();
     await guest.reload();
     await guest.getByText(/Showcase unavailable/).waitFor();
+    check(
+      [403, 404].includes((await publication()).status()),
+      "guest revocation",
+    );
+    step = "restore edited bottle";
+    // The manager doubled the quantity. Restore the original backup and
+    // verify a fresh read including identity, favorite and private metadata.
+    await p.setInputFiles("#restore", {
+      name: "backup.json",
+      mimeType: "application/json",
+      buffer: original,
+    });
+    await idle(p);
+    await p.reload();
+    await row(p).waitFor();
+    await act(p, "Settings");
+    check(
+      isDeepStrictEqual(JSON.parse(await download(p, "backup")), backup),
+      "restored backup after reload",
+    );
     step = "tombstone";
     await act(p, "Collection");
     await act(p, "view:0");
@@ -235,8 +323,28 @@ export async function exercise({
       "empty owner and no unexpected activity",
     );
     await act(p, "Settings");
+    await p.setInputFiles("#restore", {
+      name: "stale.json",
+      mimeType: "application/json",
+      buffer: original,
+    });
+    await p.getByText(/contains a deleted bottle/).waitFor();
+    await idle(p);
+    check(
+      JSON.parse(await download(p, "backup")).length === 0,
+      "no resurrection",
+    );
+    step = "signed-out offline lock";
     await act(p, "logout");
     await p.locator("#login").waitFor();
+    await p.context().setOffline(true);
+    await p.reload();
+    await p.getByText("Connect to open your vault").waitFor();
+    check(!(await p.locator("article,nav").count()), "locked after logout");
+    await p.context().setOffline(false);
+    await act(p, "retry");
+    await p.locator("#login").waitFor();
+    check(!issue, "no unexpected activity");
   } catch (e) {
     failed = true;
     console.error("Browser check stopped at", step, e.name);
@@ -265,6 +373,6 @@ export async function exercise({
   console.log(
     "PASS",
     live ? "hosted HTTPS" : "emulated staging",
-    "· owner, offline edit, backup, guest privacy, manager sync, revocation, deletion and test account cleanup",
+    "· owner, offline UPC and sync, Excel, guest snapshot privacy, manager sync, revocation, JSON restore, stale restore rejection, signed-out lock and test account cleanup",
   );
 }
