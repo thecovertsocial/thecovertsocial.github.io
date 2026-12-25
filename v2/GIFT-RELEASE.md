@@ -12,6 +12,29 @@ The [gated release runner](ops/gift-spark.js) checks the exact project, free bil
 
 **Verification to date** — Local negative gate tests passed. The new two-account scenario passed on loopback with the Auth emulator and Hidane. It exercised signup, local matching, trusted offline edits, reconnect, JSON export, guest privacy, desktop manager sync, revocations, tombstone deletion and self-deletion of disposable Auth accounts. A staging run intentionally retains synthetic Firestore tombstones, a consumed invitation and a locked membership pointer. No bulk cleanup or database export is used. A failed run can leave extra synthetic records. No live check, live email reset, hosted URL or physical iPhone pass is claimed.
 
+### Latest verification and next action
+
+[Actions run 51796715975](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51796715975) passed both jobs on [`63cc548`](https://github.com/thecovertsocial/thecovertsocial.github.io/commit/63cc548a4df00acb4e30c2d4e78f8b238f35a456). Google’s official emulators enforced the staging policy during the two-account scenario, including Auth account cleanup. The branch also passed the V1 interoperability checks, negative authorization cases, configuration rejection tests, compiled HTTPS simulation and existing regression suite. A separate local simulation of the CLI verified the order of the two release commands and stopped before each simulated write when billing changed. Live Google API responses, OAuth, hosted writes and device tests remain outstanding.
+
+**Environment owner** — In Cloud settings, apply the restricted network draft to this chat, then save and publish it. The setup tool cannot publish it. Keep the existing allowed destinations. The 14 additions in the draft serve the following purposes.
+
+| Use | Exact hosts |
+| --- | --- |
+| User-mediated CLI sign-in and refresh | `accounts.google.com`, `auth.firebase.tools`, `www.googleapis.com` |
+| Project, web app, permissions, API state and billing checks | `firebase.googleapis.com`, `cloudresourcemanager.googleapis.com`, `serviceusage.googleapis.com`, `cloudbilling.googleapis.com` |
+| Rules, Hosting release and asset upload | `firebaserules.googleapis.com`, `firebasehosting.googleapis.com`, `upload-firebasehosting.googleapis.com` |
+| Auth, Firestore and HTTPS browser run | `identitytoolkit.googleapis.com`, `securetoken.googleapis.com`, `firestore.googleapis.com`, `covert-dev-gift.web.app` |
+
+**Release operator** — After network access is verified, use an interactive terminal for the Firebase login. From the tested `v2/` checkout with Node 24, lockfile dependencies and Chromium, the command below starts a temporary CLI session. The operator must have permission to inspect billing status and staging metadata, and release the reviewed rules and Hosting assets. The `release` argument authorizes staging writes and synthetic testing. Use `check` for a read-only preflight or `test` to repeat synthetic writes on an already released site. Run only on an authorized staging machine. Keep the login private. The script uses temporary CLI storage, requests logout on exit and removes that temporary session. No CI login or service-account key.
+
+```sh
+npm exec --yes --package=firebase-tools@15.14.0 -- sh ops/gift-session.sh release
+```
+
+The runner checks `covert-dev-gift` before either deployment, never accepts another project, and refuses unfamiliar active rules. Any policy mismatch, unexpected site, linked billing or unverifiable state stops the release. If rules succeed and Hosting fails, verify the observed policy before retrying. Never substitute a production project or overwrite intervening changes. The site hostname in the allowlist is an intended destination, not evidence of a deployed site.
+
+**Physical iPhone acceptance after HTTPS passes** — Use fresh test accounts. Test Safari sign-in, password autofill and actual recovery mail with an authorized test mailbox. Install via Add to Home Screen and relaunch standalone. Check keyboard, safe areas, camera permissions, a real UPC and label photo, rotation, offline OCR, sleep and reconnect. Edit on a second device, confirm sync and a conflicting edit, validate the backup, scan both kinds of QR code, and verify open-screen revocation. Test an interrupted update, completed update, reinstall and sign-out. The earlier camera smoke test covers only the prior build.
+
 ## Hosted staging work · 24 December 2026
 
 The coordinator's [Spark setup](#coordinator-staging-setup--24-december-2026) supersedes the project request below. Work is confined to `covert-dev-gift`. **No deployment yet.** The CLI reported no authenticated session. The Cloud proxy returned HTTP 403 before reaching the Firebase management API and staging origin. A restricted network draft is saved for the environment owner. No keys or login codes are required in GitHub or chat.
