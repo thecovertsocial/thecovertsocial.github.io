@@ -2,6 +2,16 @@
 
 Source milestone: `7545761`. The modern preview design is accepted. This branch keeps its styling and prioritizes collection utility. Tasting suggestions are not featured in the main UI; tasting fields and existing backend behavior remain compatible. No changes to the live site, Firebase, production user data, billing, or permanent background hosting are included.
 
+## Hosted staging update · 25 December 2026
+
+**Deployment blocked before any remote writes.** [Actions run 51650019063](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51650019063) passed the browser and official Firebase jobs on `e747223`. Both the original V1 client and the gift client ran against the separate [staging rules](gift-staging.rules). The [security checklist assessment](ops/gift-rules-audit.json) documents remaining limitations. This is an engineering review against the coordinator's independent contract description and Google emulator checks. No second human sign-off is claimed.
+
+The fresh Cloud instance still enforces the old allowlist. The management API and staging site both failed at the outbound proxy with HTTP 403 even after a sandbox retry. The CLI reported no login. The restricted draft (revision 4) preserves existing domains and requests only the project site, login, verification, deployment, Auth and Firestore endpoints. Apply it to this chat before attempting OAuth. Never send a login code, key, credential file or token through chat or GitHub.
+
+The [gated release runner](ops/gift-spark.js) checks the exact project, free billing state, web registration, email/password configuration, default site, Standard database in us-east4 and active rules. It permits only the console's deny-all policy or the pinned reviewed version. Each deployment repeats the gates. The runner isolates CLI configuration and generated assets, deploys only Firestore rules followed by Hosting, then runs the [two-account browser scenario](gift-browser-check.js). GitHub never deploys or receives Firebase credentials.
+
+**Verification to date** — Local negative gate tests passed. The new two-account scenario passed on loopback with the Auth emulator and Hidane. It exercised signup, local matching, trusted offline edits, reconnect, JSON export, guest privacy, desktop manager sync, revocations, tombstone deletion and self-deletion of disposable Auth accounts. A staging run intentionally retains synthetic Firestore tombstones, a consumed invitation and a locked membership pointer. No bulk cleanup or database export is used. A failed run can leave extra synthetic records. No live check, live email reset, hosted URL or physical iPhone pass is claimed.
+
 ## Hosted staging work · 24 December 2026
 
 The coordinator's [Spark setup](#coordinator-staging-setup--24-december-2026) supersedes the project request below. Work is confined to `covert-dev-gift`. **No deployment yet.** The CLI reported no authenticated session. The Cloud proxy returned HTTP 403 before reaching the Firebase management API and staging origin. A restricted network draft is saved for the environment owner. No keys or login codes are required in GitHub or chat.

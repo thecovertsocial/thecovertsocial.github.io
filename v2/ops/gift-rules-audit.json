@@ -1,0 +1,30 @@
+{
+  "score": 4,
+  "summary": "Staging-only review of gift-staging.rules against the V1 client contract and Firebase security rules checklist. The emulator enforced both successful workflows and expected denials. The application grants managers full read, edit, export and publication privileges. This assessment does not establish that any hosted policy has been deployed or reviewed by another person.",
+  "findings": [
+    {
+      "check": "Authority, transaction integrity and updates",
+      "severity": "minor",
+      "issue": "A role alone was enough to authorize managers in the earlier compatibility fixture. The staging rules additionally require a matching user pointer and code, a single-use invitation, and atomic membership creation. Removing the membership leaves the old pointer locked by design.",
+      "recommendation": "Keep the join and revocation denials in CI. Do not add unaudited client-side pointer resets."
+    },
+    {
+      "check": "Business logic and field privacy",
+      "severity": "minor",
+      "issue": "Only active publishers can write a guest snapshot. Readers need a 48-character secret and a matching pointer. Rules cannot inspect every element of the V1 rows array. A publisher already authorized to read and export the entire collection can include private text in an arbitrary row. Redacting it at rendering time cannot hide raw published bytes.",
+      "recommendation": "Use synthetic records only. Review trusted manager privileges before onboarding anyone. Keep publication projection tests. Require a separately validated publishing design if a publisher must be prevented from sharing particular fields."
+    },
+    {
+      "check": "Type checks, update validation and resource limits",
+      "severity": "minor",
+      "issue": "The policy bounds fields, array lengths and quantities on writes, freezes legacy extension data during edits, and prevents resurrection. Nested history and extension content is not deeply validated by rules. Individual limits do not cap total documents or reads. Open email registration could consume Spark quota.",
+      "recommendation": "Use short supervised rehearsals. Monitor free quotas. Keep the client size and type checks. Verify the schema of any new legacy extension before accepting it. Do not reuse this staging policy on production."
+    },
+    {
+      "check": "Conflicts and guest revocation",
+      "severity": "minor",
+      "issue": "A join requires an empty vault in both clients. The rules cannot count arbitrary sibling bottle documents. Revocation requires paired deletion, but cannot recall downloaded copies or permanently reserve previously issued guest tokens.",
+      "recommendation": "Use a fresh empty test identity without concurrent writers. Generate new random tokens on new publications. Use separately reviewed retirement records if enforcing permanent token non-reuse becomes necessary."
+    }
+  ]
+}
