@@ -6,6 +6,8 @@ Source milestone: `7545761`. The modern preview design is accepted. This branch 
 
 The active Cloud network now includes the requested Firebase hosts. The management API responded with HTTP 401 to an unauthenticated request. Both the shell and Chromium reached the correct HTTPS Hosting origin with HTTP 404 before publication. The CLI could contact its interactive sign-in service after using the Cloud trust certificate. The release runner checks browser HTTPS access before writes. On proxied Linux, it uses certutil to initialize a disposable browser trust store from the configured Node CA. No system trust or browser security settings are changed.
 
+[Actions run 51803559867](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51803559867) passed both jobs on [`bec0188`](https://github.com/thecovertsocial/thecovertsocial.github.io/commit/bec018867ec347a6c59508451ebed368f9417d75), including the staging-policy emulator run and two-account browser workflow. All 14 network destinations returned HTTPS responses. The Firebase CLI now reaches the login prompt in the Cloud desktop. Authentication is user-mediated. No session information belongs in this document.
+
 **Still pending at this checkpoint** — A user-mediated Firebase CLI login, live verification of the project and Spark status, publishing the pinned staging policy and site, and the hosted synthetic browser run. The earlier network-denied result below is historical. No production access or paid feature is involved.
 
 ## Hosted staging update · 25 December 2026
