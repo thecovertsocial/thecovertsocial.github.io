@@ -12,6 +12,26 @@ The HTTPS root returned 200. All 29 hosted files matched the local build byte fo
 
 The first hosted two-account run passed registration, Redbreast 12 completion, save and reload, a trusted offline edit, reconnect, JSON backup, guest privacy, manager join and quantity sync, both revocations, deletion and account cleanup. Each successful run intentionally leaves synthetic Firestore records including a tombstone, a consumed invitation and a locked membership pointer. No bulk operations or production reads were used.
 
+### Hosted test evidence
+
+**[GitHub Actions run 51806510293](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51806510293) passed both jobs on [`cb42cdc`](https://github.com/thecovertsocial/thecovertsocial.github.io/commit/cb42cdc52914fb273fc482838fb2c7f274c2db16).** This included the dependency audit gate, browser regressions, authorization tests on the official Firebase emulators, V1 and gift client interoperability, and the expanded two-account workflow. Local staging configuration rejection and policy identity tests also passed.
+
+The expanded [browser test at `cb42cdc`](https://github.com/thecovertsocial/thecovertsocial.github.io/blob/cb42cdc52914fb273fc482838fb2c7f274c2db16/v2/gift-browser-check.js) passed first on loopback with the Auth emulator and Hidane, then on the unchanged HTTPS site with real staging Auth and Firestore. The second hosted run repeated the identity, billing, policy and HTTPS checks in test mode without redeploying. All four disposable Auth accounts across the two hosted runs were removed. The temporary CLI session was closed and its local storage removed. No persistent admin credentials were created.
+
+| Area | What passed on the staging website |
+| --- | --- |
+| Collection | A 375 px owner registered, matched Redbreast 12 to Midleton Distillery and 80 proof, saved a private note and reloaded. An unrelated 1280 px account started empty. |
+| Offline | After a trusted-device restart offline, a generated UPC-A image matched Eagle Rare 10 Year, 750 mL. An offline favorite synced on reconnect and survived reload. Signing out locked the offline vault. |
+| Sharing | The new guest link opened without signing in. The underlying public Firestore snapshot omitted the note, price, valuation, photo, quantity, location and custom fields. An invited manager changed quantity and the owner saw it. Revoking the manager and guest blocked open views. A guest reload and a new anonymous document request also lost access. |
+| Recovery | The downloaded Excel worksheet contained the expected name and note. Restoring the original JSON reversed the quantity change. A fresh export after reload matched the complete original record. After deletion the same restore was rejected and the inventory stayed empty. |
+| Web app | A disposable regular Chromium profile reported no manifest or installability errors. At 375 px, automated axe scans of sign-in, registration and reset found no violations in the tested WCAG rule sets. These checks cannot certify Safari, actual installation, assistive technology or email delivery. |
+
+### Remaining release checks
+
+1. On iPhone, open the [staging URL](https://covert-dev-gift.web.app/) in Safari, use **Share → Add to Home Screen** and enable **Open as Web App** if offered. Check standalone relaunch, autofill, keyboard, camera permission, a physical barcode, label rotation, offline OCR, sleep, reconnect, update and reinstall. Use a dedicated test mailbox for the actual recovery email. No live email was requested by automation.
+2. On two physical devices, verify sync, simultaneous edits, invitation and guest QR scanning, open-view revocation and a backup. The earlier iPhone camera result was on a prior build.
+3. Keep this rehearsal limited to synthetic data. Open registration consumes free quota. Owners and managers are trusted publishers. A projected guest snapshot does not constrain an authorized publisher who deliberately chooses other fields. Review the [policy limitations](ops/gift-rules-audit.json), production compatibility, Spark headroom, private backup and rollback procedure in [MIGRATION.md](MIGRATION.md) before seeking separate production authorization. No release to production is authorized.
+
 ### Earlier checkpoints
 
 The following dated entries record progress. Pending network, CLI and staging deployment items in those entries are resolved. Do not repeat deployment for physical testing.
