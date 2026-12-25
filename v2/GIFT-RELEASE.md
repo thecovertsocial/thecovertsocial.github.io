@@ -2,6 +2,12 @@
 
 Source milestone: `7545761`. The modern preview design is accepted. This branch keeps its styling and prioritizes collection utility. Tasting suggestions are not featured in the main UI; tasting fields and existing backend behavior remain compatible. No changes to the live site, Firebase, production user data, billing, or permanent background hosting are included.
 
+## Staging network restored · 25 December 2026
+
+The active Cloud network now includes the requested Firebase hosts. The management API responded with HTTP 401 to an unauthenticated request. Both the shell and Chromium reached the correct HTTPS Hosting origin with HTTP 404 before publication. The CLI could contact its interactive sign-in service after using the Cloud trust certificate. The release runner checks browser HTTPS access before writes. On proxied Linux, it uses certutil to initialize a disposable browser trust store from the configured Node CA. No system trust or browser security settings are changed.
+
+**Still pending at this checkpoint** — A user-mediated Firebase CLI login, live verification of the project and Spark status, publishing the pinned staging policy and site, and the hosted synthetic browser run. The earlier network-denied result below is historical. No production access or paid feature is involved.
+
 ## Hosted staging update · 25 December 2026
 
 **Deployment blocked before any remote writes.** [Actions run 51650019063](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51650019063) passed the browser and official Firebase jobs on `e747223`. Both the original V1 client and the gift client ran against the separate [staging rules](gift-staging.rules). The [security checklist assessment](ops/gift-rules-audit.json) documents remaining limitations. This is an engineering review against the coordinator's independent contract description and Google emulator checks. No second human sign-off is claimed.

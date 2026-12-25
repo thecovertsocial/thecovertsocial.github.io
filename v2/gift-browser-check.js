@@ -1,7 +1,7 @@
 // One black-box scenario for the staging release and the loopback rehearsal.
 // No test account or document ID is accepted as input. No admin SDK, email
 // dispatch, customer data, traces, request dumps or reusable credentials.
-import { chromium } from "playwright";
+import { launchBrowser } from "./ops/gift-chromium.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { check, id, origin as stage } from "./ops/gift-target.js";
@@ -47,11 +47,7 @@ export async function exercise({
           "http://127.0.0.1:8398",
         ],
   );
-  const proxy = live && process.env.HTTPS_PROXY;
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
-    ...(proxy ? { proxy: { server: proxy } } : {}),
-  });
+  const browser = await launchBrowser(live);
   const accounts = [];
   let issue = false,
     step = "launch",

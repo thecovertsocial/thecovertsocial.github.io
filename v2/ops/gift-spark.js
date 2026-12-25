@@ -109,6 +109,9 @@ async function main() {
     return { web, state };
   }
   const initial = await gate(mode !== "test");
+  step = "staging browser TLS verification";
+  const { probeHosting } = await import("./gift-chromium.js");
+  console.log("HTTPS staging origin returned", await probeHosting());
   if (mode === "check") return;
   if (mode === "release") {
     const dir = mkdtempSync(join(tmpdir(), "covert-spark-"));

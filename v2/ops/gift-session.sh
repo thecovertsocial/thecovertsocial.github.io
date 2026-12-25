@@ -9,6 +9,11 @@ if [ "$#" -gt 1 ] || [ ! -t 0 ] || [ ! -t 1 ] || [ -n "${CI:-}" ] || [ -n "${FIR
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 firebase=$(command -v firebase)
+# Desktop terminals can lack the Node trust setting supplied to the shell.
+# Honor an existing CA selection. Never turn certificate verification off.
+if [ -z "${NODE_EXTRA_CA_CERTS:-}" ] && [ -r /usr/local/share/ca-certificates/environment-proxy-ca.crt ]; then
+  export NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/environment-proxy-ca.crt
+fi
 umask 077
 session=$(mktemp -d /tmp/covert-firebase.XXXXXXXX)
 export XDG_CONFIG_HOME="$session/config" HOME="$session" TMPDIR="$session"
