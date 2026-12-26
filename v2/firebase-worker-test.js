@@ -113,6 +113,7 @@ try {
   );
   // Use a disposable, scoped principal after the owner has signed out.
   // Move only the test clock so a real restart can immediately resume.
+  let stage = "sign-in";
   const application = initializeApp(
     { projectId: "demo-covert-social", apiKey: "demo-only" },
     "retry-test",
@@ -132,12 +133,14 @@ try {
       calls++;
       throw Error("PRIVATE_FAILURE");
     };
+    stage = "overlap";
     const attempts = await Promise.all(
       [0, 1].map(() =>
         processBatch(db, uid, { now: () => t, lookup: failure }),
       ),
     );
     assert.equal(attempts[0] + attempts[1], 2);
+    stage = "persisted backoff";
     const waiting = await jobs();
     assert(
       waiting.every(
@@ -148,6 +151,7 @@ try {
           d.result.stringValue === "",
       ),
     );
+    stage = "not due";
     const count = calls;
     assert.equal(
       await processBatch(db, uid, { now: () => t + 29999, lookup: failure }),
@@ -157,6 +161,10 @@ try {
     console.log(
       "PASS overlapping background workers, redacted provider failure, retry delay and minimal request scope",
     );
+  } catch (error) {
+    if (process.env.GITHUB_ACTIONS)
+      console.error("::error::Isolated retry test stopped at " + stage);
+    throw error;
   } finally {
     await signOut(client);
     await deleteApp(application);

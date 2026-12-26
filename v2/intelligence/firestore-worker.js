@@ -12,6 +12,7 @@ import {
   getFirestore,
   connectFirestoreEmulator,
   getDocs,
+  getDoc,
   query,
   where,
   limit,
@@ -60,20 +61,39 @@ export async function processBatch(
         due: now() + 30000 * 2 ** job.attempt,
       };
     }
-    const applied = await runTransaction(db, async (tx) => {
-      const latest = (await tx.get(item.ref)).data();
+    let applied;
+    try {
+      applied = await runTransaction(db, async (tx) => {
+        const latest = (await tx.get(item.ref)).data();
+        if (
+          !latest ||
+          latest.phase !== "queued" ||
+          latest.token !== job.token ||
+          latest.attempt !== job.attempt ||
+          latest.name !== job.name ||
+          latest.barcode !== job.barcode
+        )
+          return false;
+        tx.update(item.ref, patch);
+        return true;
+      });
+    } catch (error) {
+      // A second writer can lose the attempt-number precondition at the
+      // rules check, before Firestore returns a retryable transaction abort.
+      // Require an authorized re-read and positive proof of advancement.
+      // Denied reads, unchanged attempts and revoked grants still fail closed.
+      if (error.code !== "permission-denied") throw error;
+      const saved = (await getDoc(item.ref)).data();
       if (
-        !latest ||
-        latest.phase !== "queued" ||
-        latest.token !== job.token ||
-        latest.attempt !== job.attempt ||
-        latest.name !== job.name ||
-        latest.barcode !== job.barcode
+        !saved ||
+        saved.token !== job.token ||
+        saved.name !== job.name ||
+        saved.barcode !== job.barcode ||
+        !(saved.attempt > job.attempt)
       )
-        return false;
-      tx.update(item.ref, patch);
-      return true;
-    });
+        throw error;
+      continue;
+    }
     if (applied) completed++;
   }
   return completed;
