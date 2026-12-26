@@ -137,3 +137,18 @@ console.log(
   "additional family-only fills",
   family,
 );
+
+const fragment = lookup({ name: "" }, "GENTLEM JACK").candidates[0];
+assert.equal(fragment.label, "Gentleman Jack");
+assert(
+  !fragment.strong &&
+    fragment.family &&
+    !fragment.fields.size &&
+    !fragment.fields.proof,
+);
+assert(
+  !lookup({ name: "" }, "GENTLEM JACK 95 proof").candidates.some(
+    (x) => x.family,
+  ),
+);
+assert(!lookup({ name: "" }, "ow xx 5").candidates.length);

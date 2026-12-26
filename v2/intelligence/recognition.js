@@ -43,6 +43,65 @@ function facts(row, text) {
     differs(row.proof, row.abv && 2 * row.abv, 0.11);
   return { hints, conflict, q: { ...row, ...hints } };
 }
+function family(product, strong = false) {
+  const { barcode, brand, category, name, source } = product;
+  return {
+    id: "ref-" + barcode,
+    label: name,
+    fields: { brand, category },
+    conflicts: [],
+    confidence: strong ? "Medium" : "Review",
+    source,
+    date: "2025-08-03",
+    strong,
+    family: true,
+  };
+}
+
+// OCR frequently joins a printed word to ornamentation or cuts off its
+// ending. Require two distinct words with one full, non-generic anchor.
+// No arbitrary substring matches, SKU guesses or one-word corrections.
+function fragments(row, text, query) {
+  if (
+    row.name ||
+    row.barcode ||
+    row.year ||
+    row.edition ||
+    personalRelease.test(text)
+  )
+    return [];
+  const hits = reference.filter((r) => {
+    if (
+      mismatched(r, row) ||
+      differs(r.size, row.size) ||
+      (row.brand && key(row.brand) !== key(r.brand)) ||
+      (row.category && key(row.category) !== key(r.category)) ||
+      (row.age && !r.age)
+    )
+      return false;
+    const needed = words(r.name);
+    if (query.some((w) => /^\d{2,}$/.test(w) && !needed.includes(w)))
+      return false;
+    const tokens = [
+      ...new Set(needed.filter((w) => salient(w) && w.length >= 4)),
+    ];
+    if (tokens.length < 2 || !tokens.some((w) => query.includes(w)))
+      return false;
+    const available = [...query];
+    return tokens.every((w) => {
+      const i = available.findIndex(
+        (t) =>
+          t === w ||
+          (t.length >= 6 && w.startsWith(t)) ||
+          (t.length <= w.length + 2 && t.endsWith(w)),
+      );
+      if (i < 0) return false;
+      available.splice(i, 1);
+      return true;
+    });
+  });
+  return hits.length === 1 ? [family(hits[0])] : [];
+}
 export function createRecognizer(rows) {
   const baseline = createMatcher(rows);
   const index = new Map();
@@ -104,23 +163,7 @@ export function createRecognizer(rows) {
       const cross = baseline({ ...row, name: typed }).find((c) => c.strong);
       if (cross) return { candidates: [cross], hints };
       if (!personalRelease.test(typed) && !/rare breed/i.test(typed)) {
-        const { brand, category } = checked;
-        return {
-          candidates: [
-            {
-              id: "ref-" + checked.barcode,
-              label: checked.name,
-              fields: { brand, category },
-              conflicts: [],
-              confidence: "Medium",
-              source: checked.source,
-              date: "2025-08-03",
-              strong: true,
-              family: true,
-            },
-          ],
-          hints,
-        };
+        return { candidates: [family(checked, true)], hints };
       }
     }
     const original = photo ? [] : baseline({ ...row, name: typed });
@@ -259,6 +302,8 @@ export function createRecognizer(rows) {
       ranked.push({ score, c });
     }
     ranked.sort((a, b) => b.score - a.score);
+    if (photo && !ranked.length)
+      return { candidates: fragments(q, raw, query), hints };
     const best = ranked[0]?.c;
     // A fully spelled, unique standard expression can identify the product.
     // Numeric and release-specific fields still need independent evidence.

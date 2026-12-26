@@ -175,7 +175,15 @@ export function attachCatalog(form, fresh, prices) {
     ]
       .filter(Boolean)
       .join(" · ");
-    if (credit) set("source", evidence);
+    if (credit) {
+      if (
+        generated.has("source") &&
+        !touched.has("source") &&
+        generated.get("source") === input("source").value
+      )
+        input("source").value = "";
+      set("source", evidence);
+    }
     note(certainty + " · " + candidate.label);
     box.append(
       element(
@@ -225,7 +233,7 @@ export function attachCatalog(form, fresh, prices) {
           ? "From your photo · confirm the expression"
           : "Choose the label to fill blank fields"
         : fromPhoto
-          ? "No confident match. Try a closer photo or enter the name."
+          ? "Move closer so the name fills the frame. Avoid glare or correct the text below."
           : "",
     );
     for (const c of candidates) {
@@ -233,6 +241,8 @@ export function attachCatalog(form, fresh, prices) {
         apply(c, hints, fromPhoto);
         renderPrices(form, listing, entry());
       });
+      if (c.family)
+        b.append(element("small", "Partial text · check the full name"));
       b.append(
         element(
           "small",
