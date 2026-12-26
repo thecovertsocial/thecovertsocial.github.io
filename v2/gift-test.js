@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { chromium } from "playwright";
 import bwip from "bwip-js";
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { readFileSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
@@ -493,6 +494,29 @@ try {
   await m.locator("article").nth(1).waitFor();
   await m.reload();
   await m.locator("article").nth(1).waitFor();
+  const membersPath = "users/" + uid + "/members";
+  const memberships = await docs(membersPath);
+  assert.equal(memberships.length, 1);
+  const memberId = memberships[0].name.split("/").at(-1);
+  const incoming = "users/" + memberId + "/shared";
+  const pointer = await docs(incoming);
+  assert.equal(pointer.length, 1);
+  assert(pointer[0].fields.owner.stringValue === uid);
+  assert(
+    pointer[0].fields.code.stringValue ===
+      memberships[0].fields.code.stringValue,
+  );
+  const invitations = (await docs("invites")).filter(
+    (d) => d.fields.owner.stringValue === uid,
+  );
+  assert.equal(invitations.length, 2);
+  for (const link of [first, second]) {
+    const code = new URL(link).hash.slice("#invite=".length);
+    const issued = invitations.find((d) => d.name.endsWith("/" + code));
+    assert(
+      issued.fields.usedBy.stringValue === (link === first ? memberId : ""),
+    );
+  }
   await act(m, "Settings");
   assert.equal(await m.locator('[data-act="invite"],#join').count(), 0);
   await send(m, "guest");
@@ -506,12 +530,21 @@ try {
   await p.locator('[data-act^="revoke:member:"]').click();
   await m.getByText("Collection access unavailable").waitFor();
   assert.equal(await m.locator("article").count(), 0);
+  assert.equal((await docs(membersPath)).length, 0);
+  assert(isDeepStrictEqual(await docs(incoming), pointer));
+  assert.equal((await docs("users/" + uid + "/guest")).length, 1);
   await act(p, "revoke:guest:" + token);
   await p.locator('[data-act^="guestLink:"]').waitFor({ state: "detached" });
   await g.getByText(/Showcase unavailable/).waitFor();
   assert.equal(await g.locator("article").count(), 0);
   await g.reload();
   await g.getByText(/Showcase unavailable/).waitFor();
+  // Verify the stored facts too. An empty screen alone cannot prove revocation.
+  assert.equal((await docs("users/" + uid + "/guest")).length, 0);
+  assert(!(await docs("guestViews")).some((d) => d.name.endsWith("/" + token)));
+  console.log(
+    "PASS invitation consumption, manager removal, locked pointer and guest document removal",
+  );
   console.log(
     "PASS stable guest URL, three-key snapshot, privacy, manager publish, seven-day concurrent invitations and revocations",
   );
@@ -574,7 +607,12 @@ try {
   const del = await p.locator('[data-act^="delete:"]').getAttribute("data-act");
   await act(p, del);
   await p.locator("dialog").waitFor({ state: "hidden" });
-  const tomb = (await docs(path)).find((d) => d.name.endsWith("/" + seed.id));
+  const deletedState = await docs(path);
+  const tomb = deletedState.find((d) => d.name.endsWith("/" + seed.id));
+  assert.deepEqual(Object.keys(tomb.fields.record.mapValue.fields).sort(), [
+    "deleted",
+    "id",
+  ]);
   assert.equal(tomb.fields.record.mapValue.fields.deleted.booleanValue, true);
   await act(p, "Settings");
   await p.setInputFiles("#restore", {
@@ -583,10 +621,8 @@ try {
     buffer: Buffer.from(JSON.stringify(data)),
   });
   await p.getByText(/contains a deleted bottle/).waitFor();
-  assert.equal(
-    (await docs(path)).find((d) => d.name === tomb.name).updateTime,
-    tomb.updateTime,
-  );
+  // A rejected restore must leave *all* documents and update times intact.
+  assert(isDeepStrictEqual(await docs(path), deletedState));
   console.log(
     "PASS scoped PWA offline restart, image barcode scan, offline catalog, queued reconnect, JSON backup and stale tombstone rejection",
   );

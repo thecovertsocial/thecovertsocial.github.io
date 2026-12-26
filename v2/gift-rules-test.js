@@ -122,7 +122,6 @@ try {
     );
     await no(getDocs(collection(other, "users/owner/bottles")));
     await no(getDocs(collection(guest, "users/owner/bottles")));
-    await no(setDoc(ptr(owner), { token }));
     await no(
       setDoc(view(owner), { owner: "owner", rows: [], updated: Date.now() }),
     );
@@ -141,6 +140,7 @@ try {
     await no(join(manager, "manager", expired));
     await no(getDoc(inv(manager, expired)));
   }
+  await no(setDoc(ptr(owner), { token }));
   await yes(setDoc(inv(owner, code), invite));
   await yes(setDoc(inv(owner, "2".repeat(48)), invite));
   await no(
@@ -152,7 +152,8 @@ try {
   await no(updateDoc(inv(manager, code), { usedBy: "manager" }));
   await no(setDoc(member(manager, "manager"), { role: "manager", code }));
   await no(getDocs(collection(other, "invites")));
-  if (staging) {
+  // Both test contracts require a complete join in one transaction.
+  {
     const link = doc(manager, "users/manager/shared/current");
     const part = writeBatch(manager);
     part.set(link, { owner: "owner", code });
@@ -167,12 +168,12 @@ try {
     await no(getDoc(inv(guest, code)));
   }
   await yes(join(manager, "manager", code));
+  if (staging) await no(getDoc(inv(other, code)));
+  await no(updateDoc(member(manager, "manager"), { role: "owner" }));
+  await no(
+    setDoc(inv(manager, "9".repeat(48)), { ...invite, owner: "manager" }),
+  );
   if (staging) {
-    await no(getDoc(inv(other, code)));
-    await no(updateDoc(member(manager, "manager"), { role: "owner" }));
-    await no(
-      setDoc(inv(manager, "9".repeat(48)), { ...invite, owner: "manager" }),
-    );
     await no(
       setDoc(doc(manager, "users/owner/bottles/new"), {
         record: { ...record.record, id: "new" },
@@ -220,9 +221,9 @@ try {
   await no(getDoc(ptr(manager)));
   await no(publish(manager));
   await no(join(manager, "manager", "2".repeat(48)));
+  await no(setDoc(bottle(manager), record));
+  await no(deleteDoc(view(manager)));
   if (staging) {
-    await no(setDoc(bottle(manager), record));
-    await no(deleteDoc(view(manager)));
     const revoke = writeBatch(owner);
     revoke.delete(view(owner));
     revoke.delete(ptr(owner));
