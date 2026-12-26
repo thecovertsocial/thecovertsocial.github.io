@@ -3,6 +3,7 @@
 set -eu
 node gift-gate-test.js
 npm run test:staging
+npm run test:pages
 npm run build:gift
 site=$(mktemp -d)
 ln -s "$PWD/gift-dist" "$site/gift"

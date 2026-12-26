@@ -17,3 +17,4 @@ gift-dist/
 gift-staging/
 .gift-build-*/
 firebase-web.json
+pages-dist/

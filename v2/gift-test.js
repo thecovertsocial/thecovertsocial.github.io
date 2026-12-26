@@ -172,6 +172,8 @@ const oldFile = (f) => readFileSync("../" + f, "utf8");
 // client config and SDK loading. Replace the embedded configuration in memory
 // before serving anything. Neither real Firebase endpoints nor CDN are allowed.
 let legacyServer;
+let upgrade = false;
+const giftFiles = new Set(readdirSync("gift-dist"));
 async function legacyClient() {
   const p = await mobile(null, true);
   let code = oldFile("firebase-sync.mjs")
@@ -207,7 +209,18 @@ async function legacyClient() {
   const html = oldFile("index.html");
   assert(!/covert-social-d7805|AIza/.test(html));
   legacyServer = createServer((req, res) => {
-    if (req.url === "/") {
+    const file = req.url === "/" ? "index.html" : req.url.slice(1);
+    if (upgrade && giftFiles.has(file)) {
+      const type = file.endsWith(".js")
+        ? "text/javascript"
+        : file.endsWith(".html")
+          ? "text/html"
+          : file.endsWith(".css")
+            ? "text/css"
+            : "application/octet-stream";
+      res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" });
+      res.end(readFileSync("gift-dist/" + file));
+    } else if (req.url === "/") {
       res.writeHead(200, { "Content-Type": "text/html" });
       res.end(html);
     } else if (req.url === "/firebase-sync.mjs") {
@@ -290,6 +303,47 @@ try {
   const path = "users/" + uid + "/bottles";
   const before = await docs(path);
   assert.equal(before.length, 1);
+  // Rehearse the production origin change in place with this synthetic 1.3
+  // profile. Seed a device-only edit before navigating away. The old UI
+  // must be the only writer of this database throughout cutover.
+  await v1Baseline(old, "qty", "2");
+  await old.evaluate(async () => {
+    const rows = await window.covertInventory.snapshot();
+    await window.covertInventory.writeMeta("collection", [
+      { ...rows[0], notes: "LOCAL_ONLY" },
+    ]);
+  });
+  upgrade = true;
+  await old.reload();
+  await old.locator("article").first().waitFor();
+  const deviceDownload = old.waitForEvent("download");
+  await act(old, "legacy");
+  const deviceRows = JSON.parse(
+    readFileSync(await (await deviceDownload).path()),
+  );
+  assert.deepEqual(deviceRows, [{ ...seed, notes: "LOCAL_ONLY" }]);
+  assert.deepEqual(await docs(path), before);
+  // Return to 1.3 with its pending change intact. Resolve it deliberately
+  // on this synthetic device before the clean V2 round trip.
+  upgrade = false;
+  await old.reload();
+  await old.waitForFunction(() =>
+    document.querySelector("#syncStatus")?.textContent.includes("Signed in"),
+  );
+  await old.evaluate(async (seed) => {
+    const rows = await window.covertInventory.snapshot();
+    if (rows[0].notes !== "LOCAL_ONLY") throw Error("Lost local 1.3 edit");
+    await window.covertInventory.apply([seed], rows);
+  }, seed);
+  await v1Baseline(old, "qty", "2");
+  upgrade = true;
+  await old.reload();
+  await old.locator("article").first().waitFor();
+  assert.equal(await old.locator('[data-act="legacy"]').count(), 0);
+  assert.deepEqual(await docs(path), before);
+  console.log(
+    "PASS same-origin 1.3 session, unsynced device backup, no implicit upload and clean return",
+  );
   const p = await mobile();
   await enter(p, ownerEmail);
   await p.locator("article").waitFor();
@@ -315,10 +369,20 @@ try {
   );
   assert.equal(await g.locator("nav").count(), 0);
   await act(g, "close");
-  await act(p, "fav:0");
+  await act(old, "fav:0");
+  await old.locator(".liked").waitFor();
+  await p.bringToFront();
   await p.locator(".liked").waitFor();
   const changed = (await docs(path))[0].fields.record.mapValue.fields;
   assert.equal(changed.extension.mapValue.fields.rack.stringValue, "keep");
+  upgrade = false;
+  await old.reload();
+  await old.waitForFunction(() =>
+    document.querySelector("#syncStatus")?.textContent.includes("Signed in"),
+  );
+  await old.evaluate(() => {
+    document.querySelector("#syncStatus").closest("details").open = true;
+  });
   await old.click("#syncNow");
   // A local V1 render happens before its synchronization baseline commits.
   // Wait for the same durable acknowledgement a second device depends on.

@@ -12,7 +12,16 @@ import { createHash } from "node:crypto";
 import { PNG } from "pngjs";
 import { stagingConfig } from "./gift-config.js";
 import { verifyCatalog } from "./intelligence/research.js";
-const staging = process.argv.includes("--staging");
+const mode = process.argv.slice(2);
+if (
+  mode.length > 1 ||
+  (mode.length && !["--pages", "--staging"].includes(mode[0]))
+)
+  throw Error("Select exactly one gift target.");
+const staging = mode[0] === "--staging";
+const pages = mode[0] === "--pages";
+if (pages && process.env.GIFT_WEB_CONFIG !== undefined)
+  throw Error("Pages cannot accept a staging override.");
 function webConfig() {
   try {
     return stagingConfig(
@@ -25,18 +34,23 @@ function webConfig() {
     );
   }
 }
-const config = staging ? webConfig() : null;
+const config = pages
+  ? (await import("./ops/pages-target.js")).pagesClient()
+  : staging
+    ? webConfig()
+    : null;
 const root = mkdtempSync(".gift-build-"),
-  target = staging ? "gift-staging" : "gift-dist";
-const name = staging ? "staging" : "emulator";
+  target = pages ? "pages-dist" : staging ? "gift-staging" : "gift-dist";
+const name = pages ? "pages" : staging ? "staging" : "emulator";
 const project = config?.projectId || "demo-covert-gift";
 const path = (f) => root + "/" + f;
 const write = (f, val) => writeFileSync(path(f), val);
 const copy = (source, file) => copyFileSync(source, path(file));
 if (staging) write("firebase-web.json", JSON.stringify(config));
-const backend = staging
-  ? "https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com"
-  : "http://127.0.0.1:8398 http://127.0.0.1:9298";
+const backend =
+  staging || pages
+    ? "https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com"
+    : "http://127.0.0.1:8398 http://127.0.0.1:9298";
 // Restrict browser traffic even on a bare static server. Images are local,
 // including credited catalog photos, so the SDK's connectivity GIF is blocked.
 const policy = [
@@ -134,14 +148,17 @@ await build({
     __GIFT_MODE__: JSON.stringify(name),
     __FIREBASE__: "true",
     __GIFT_PROJECT__: JSON.stringify(project),
+    __PAGES_CONFIG__: JSON.stringify(pages ? config : null),
   },
 });
+// Keep source, tools, generated reports and test fixtures outside the site.
 const files = [
   "./",
   ...readdirSync(root)
     .sort()
     .map((f) => "./" + f),
 ];
+if (pages) write(".nojekyll", "");
 const worker = readFileSync("gift-sw.js", "utf8");
 const hash = createHash("sha256").update(worker);
 for (const file of files.slice(1))

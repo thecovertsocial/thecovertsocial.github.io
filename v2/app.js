@@ -80,6 +80,7 @@ const money = (n) =>
   });
 const brand = `<div class="brand"><span>${icon(Wine)}</span>Covert Social</div>`;
 const gift = !!__GIFT_MODE__;
+let legacyNotice = false;
 const namespace = gift
   ? __GIFT_PROJECT__
   : __FIREBASE__
@@ -139,9 +140,16 @@ async function api(path, body = {}) {
   if (__FIREBASE__) {
     const adapter = __GIFT_MODE__
       ? await import("./firebase-gift.js").catch(() => {
-          throw Object.assign(Error("Staging setup unavailable."), {
-            status: 503,
-          });
+          throw Object.assign(
+            Error(
+              __GIFT_MODE__ === "pages"
+                ? "Vault unavailable."
+                : "Staging setup unavailable.",
+            ),
+            {
+              status: 503,
+            },
+          );
         })
       : await import("./firebase-demo.js");
     return adapter.request(path, {
@@ -303,6 +311,14 @@ async function load(owner, auto = false) {
       : null;
   if (auto && (busy || modal.open || prior !== state)) return;
   if (next.owner !== prior.owner) {
+    if (gift) {
+      legacyNotice =
+        localStorage.getItem("covert-sync-owner") ===
+          namespace + ":" + next.me &&
+        (await api("legacyStatus", { owner: next.owner }).catch(
+          () => "unknown",
+        ));
+    }
     comp = [];
     blind = null;
     references = (await get(catalogKey(next.me)).catch(() => [])) || [];
@@ -380,7 +396,9 @@ async function start() {
     if (gift && e.status === 503) {
       app.innerHTML =
         brand +
-        "<h1>Staging setup unavailable</h1><p>Open the approved staging address and check the web configuration.</p>";
+        (__GIFT_MODE__ === "pages"
+          ? "<h1>Vault unavailable</h1><p>Open https://thecovertsocial.github.io/ in a browser window and try again.</p>"
+          : "<h1>Staging setup unavailable</h1><p>Open the approved staging address and check the web configuration.</p>");
       return;
     }
     if (gift && e.status === 403) {
@@ -468,11 +486,14 @@ async function save(rows) {
   }
 }
 
+function legacyNote(action) {
+  return `<div class="syncState" role="status"><span>Version 1.3 has local changes on this device. Keep a private backup and compare it before editing. Nothing has been imported.</span>${btn(action, "Download 1.3 backup", Download)}</div>`;
+}
 function auth(action) {
   if (__FIREBASE__ && action === "reset") {
     app.innerHTML =
       brand +
-      `<section class="auth"><form id="reset"><h1>Reset password</h1><p>Request a secure email reset link.${__GIFT_MODE__ === "staging" ? "" : " The local emulator captures it without sending mail."}</p>` +
+      `<section class="auth"><form id="reset"><h1>Reset password</h1><p>Request a secure email reset link.${__GIFT_MODE__ === "pages" || __GIFT_MODE__ === "staging" ? "" : " The local emulator captures it without sending mail."}</p>` +
       field(
         "email",
         "Email address",
@@ -497,6 +518,20 @@ function auth(action) {
  <div class="password">${field("password", login ? "Password" : "New password", "", "password", `required minlength="${passwordMin}" maxlength="${passwordMax}" placeholder="${passwordMin} or more characters" autocomplete="${login ? "current" : "new"}-password"`)}${btn("eye", "Show password", Eye, "", true)}</div>
  ${login ? btn("reset", "Forgot password?", null, "link") : ""}<div role="alert"></div>${submit(login ? "Sign in" : title)}
  <div class="switch">${login ? "New here?" : "Already a member?"} ${btn(login ? "register" : "login", login ? "Create account" : "Sign in", null, "link")}</div></form></div></section>`;
+  if (gift && login && !localStorage.getItem("covert-sync-owner")) {
+    const form = $("#login");
+    api("unlinked")
+      .then((rows) => {
+        if (rows && form.isConnected)
+          form.insertAdjacentHTML("beforeend", legacyNote("unlinked"));
+      })
+      .catch(() => {
+        if (form.isConnected)
+          toast(
+            "Could not check Version 1.3 storage. Keep this device’s data.",
+          );
+      });
+  }
 }
 const inStock = (x) => !["Finished", "Wishlist"].includes(x.status);
 const qty = (x) => Number(x.qty ?? 1) || 0;
@@ -520,9 +555,10 @@ function render() {
   const navHTML = guest
     ? ""
     : `<nav>${nav.map(([p, i]) => btn(p, p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
-  app.innerHTML = `${__FIREBASE__ ? "<small>" + (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
+  app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
  ${review || state.pending || offline ? `<div role="status" class="syncState">${offline ? "Offline · " : ""}${review ? "Changes need review" : state.pending ? "Edits saved locally · awaiting sync" : trusted() ? "Editing on this device" : "Read only"} ${btn("refresh", review ? "Review" : "Sync now", RefreshCw)}</div>` : ""}
  ${!guest && !mine ? `<p>Managing ${esc(state.owner)}</p>` : ""}
+ ${gift && !guest && !offline && legacyNotice ? (legacyNotice === "unknown" ? '<p role="alert">Unable to check Version 1.3 storage. Keep this device’s data and try again.</p>' : legacyNote("legacy")) : ""}
  <section class="content">${
    page === "Settings"
      ? settings()
@@ -1245,18 +1281,18 @@ function clearFilters() {
   category = "All spirits";
   order = "Recently added";
 }
-function backup() {
+function backup(records = state.rows, prefix = "covert-") {
   const a = document.createElement("a");
-  a.download = "covert-" + new Date().toISOString().slice(0, 10) + ".json";
+  a.download = prefix + new Date().toISOString().slice(0, 10) + ".json";
   a.href = URL.createObjectURL(
-    new Blob([JSON.stringify(state.rows)], { type: "application/json" }),
+    new Blob([JSON.stringify(records)], { type: "application/json" }),
   );
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 async function restore(file) {
   if (!file) return;
-  if (file.size > 31000000) throw Error("File too large for this preview.");
+  if (file.size > 31000000) throw Error("File exceeds the 31 MB limit.");
   const excel = /\.xlsx$/i.test(file.name);
   let rows = [];
   if (excel) {
@@ -1300,6 +1336,12 @@ async function act(key) {
     id = args.join(":"),
     i = Number(id),
     x = state.rows?.[i];
+  if (gift && !guest && (a === "unlinked" || a === "legacy")) {
+    const rows = await api(a, { owner: state.owner });
+    if (!rows)
+      throw Error("Device inventory changed. Reload before continuing.");
+    return backup(rows, "covert-1.3-device-");
+  }
   if (a === "localChoice" || a === "cloudChoice") {
     const c = review.conflicts.find((x) => !review.decisions.has(x.id));
     review.decisions.set(c.id, a === "localChoice" ? "local" : "remote");

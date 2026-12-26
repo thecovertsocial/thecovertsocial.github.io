@@ -31,6 +31,7 @@ import {
   assertJoin,
   invitePattern,
 } from "../shared-core.mjs";
+import { legacyCopy } from "./legacy-recovery.js";
 import { stagingConfig } from "./gift-config.js";
 
 function fail(message, status = 400) {
@@ -38,32 +39,38 @@ function fail(message, status = 400) {
 }
 const projectId = __GIFT_PROJECT__;
 if (
-  __GIFT_MODE__ === "emulator"
-    ? !["127.0.0.1", "localhost"].includes(location.hostname)
-    : location.protocol !== "https:" ||
-      ![projectId + ".web.app", projectId + ".firebaseapp.com"].includes(
-        location.hostname,
-      )
+  __GIFT_MODE__ === "pages"
+    ? location.origin !== "https://thecovertsocial.github.io" ||
+      !["/", "/index.html", "/guest.html"].includes(location.pathname) ||
+      window.top !== window.self
+    : __GIFT_MODE__ === "emulator"
+      ? !["127.0.0.1", "localhost"].includes(location.hostname)
+      : location.protocol !== "https:" ||
+        ![projectId + ".web.app", projectId + ".firebaseapp.com"].includes(
+          location.hostname,
+        )
 )
   fail("Wrong environment", 403);
 const config =
-  __GIFT_MODE__ === "emulator"
-    ? {
-        projectId: "demo-covert-gift",
-        appId: "demo-covert-gift",
-        apiKey: "demo-gift-only",
-      }
-    : stagingConfig(
-        await (async () => {
-          const r = await fetch("./firebase-web.json", {
-            credentials: "omit",
-            cache: "no-store",
-            redirect: "error",
-          });
-          if (!r.ok) fail("Staging configuration unavailable");
-          return r.json();
-        })(),
-      );
+  __GIFT_MODE__ === "pages"
+    ? __PAGES_CONFIG__
+    : __GIFT_MODE__ === "emulator"
+      ? {
+          projectId: "demo-covert-gift",
+          appId: "demo-covert-gift",
+          apiKey: "demo-gift-only",
+        }
+      : stagingConfig(
+          await (async () => {
+            const r = await fetch("./firebase-web.json", {
+              credentials: "omit",
+              cache: "no-store",
+              redirect: "error",
+            });
+            if (!r.ok) fail("Staging configuration unavailable");
+            return r.json();
+          })(),
+        );
 if (config.projectId !== projectId) fail("Wrong project", 403);
 const app = initializeApp({
   ...config,
@@ -71,11 +78,19 @@ const app = initializeApp({
 });
 // Password-only client. No popup resolver, redirect iframe or federated login.
 const auth = initializeAuth(app, {
-    persistence: [
-      indexedDBLocalPersistence,
-      browserLocalPersistence,
-      browserSessionPersistence,
-    ],
+    // Match the linked 1.3 session store across cutover and rollback.
+    persistence:
+      __GIFT_MODE__ === "staging"
+        ? [
+            indexedDBLocalPersistence,
+            browserLocalPersistence,
+            browserSessionPersistence,
+          ]
+        : [
+            browserLocalPersistence,
+            indexedDBLocalPersistence,
+            browserSessionPersistence,
+          ],
   }),
   db = getFirestore(app);
 if (__GIFT_MODE__ === "emulator") {
@@ -300,6 +315,10 @@ async function run(path, b) {
     await signOut(auth);
     return {};
   }
+  if (path === "unlinked" && !auth.currentUser) {
+    const rows = await legacyCopy(projectId);
+    return auth.currentUser || !rows ? null : rows;
+  }
   if (!navigator.onLine) {
     if (path === "load" && auth.currentUser?.uid !== b.trusted)
       fail("Sign in again.", 401);
@@ -347,6 +366,11 @@ async function run(path, b) {
   const uid = auth.currentUser?.uid;
   if (!uid || (b.actor && b.actor !== uid)) fail("Sign in again.", 401);
   const { owner, code } = await access(uid, b.owner);
+  if (path === "legacy" || path === "legacyStatus") {
+    const rows = await legacyCopy(projectId, uid, owner);
+    sameUser(uid);
+    return path === "legacyStatus" ? !!rows : rows;
+  }
   if (path === "load") {
     watch(uid, owner, code);
     const [rows, active, managers] = await Promise.all([

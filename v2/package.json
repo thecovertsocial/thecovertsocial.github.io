@@ -8,6 +8,8 @@
     "build": "node build.js",
     "package": "sh package-preview.sh",
     "build:gift": "node build-gift.js",
+    "build:pages": "node build-gift.js --pages",
+    "test:pages": "npm run build:pages && node pages-test.js",
     "build:staging": "node build-gift.js --staging",
     "test:staging": "node gift-stage-test.js",
     "test:gift": "node gift-test.js",
