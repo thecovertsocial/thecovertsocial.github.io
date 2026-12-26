@@ -40,7 +40,16 @@ export async function processBatch(
     if (job.due > now()) continue;
     let patch;
     try {
-      const report = lookup({ name: job.name, barcode: job.barcode });
+      // Providers only receive public label fields. An async provider must
+      // settle before serialization. Rejections follow the same bounded retry
+      // path as a local catalog failure and never enter the saved result.
+      const report = await lookup({ name: job.name, barcode: job.barcode });
+      if (
+        !["ready", "review", "manual"].includes(report?.status) ||
+        !Array.isArray(report.candidates) ||
+        report.candidates.length > 5
+      )
+        throw Error("Invalid catalog reply");
       const result = JSON.stringify(report);
       if (result.length > 30000) throw Error("Oversized candidate");
       patch = { phase: report.status, result, attempt: job.attempt + 1 };

@@ -8,15 +8,24 @@ import { chromium } from "playwright";
 import { gunzipSync } from "node:zlib";
 import { createMatcher } from "./intelligence/matcher.js";
 import { createRecognizer } from "./intelligence/recognition.js";
+import { reference } from "./reference.js";
 import { verifyCatalog } from "./intelligence/research.js";
 const sample = JSON.parse(readFileSync("docs/recognition-sample.json"));
 const original = createMatcher(JSON.parse(gunzipSync(verifyCatalog())));
 const next = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
+// Compare expressions, not GTIN or volume. The original photo route
+// searched the checked US codes, not the full global inventory.
+const codeToId = new Map(
+  reference.map(({ name, barcode }) => [
+    barcode,
+    original({ name }).find((x) => x.strong)?.id,
+  ]),
+);
 const bundle = (
   await build({
     stdin: {
       contents: `
-import {recognize,labelHints} from "./recognize.js";
+import {recognize} from "./recognize.js";
 import {suggestions} from "./catalog.js";
 import {reference} from "./reference.js";
 const worker=new Worker("./gift-labels.js",{type:"module"});
@@ -139,7 +148,9 @@ try {
       auto: auto?.id || null,
       wrong: !!auto && auto.id !== expected,
       baseOffers: base.length,
-      oldText: hit(original({ name: text })),
+      photoOld:
+        expected !== null &&
+        base.slice(0, 3).some((code) => codeToId.get(code) === expected),
       photo: hit(result.candidates),
       first: result.candidates[0]?.id === expected,
       empty: !result.candidates.length,
@@ -189,7 +200,7 @@ for (const group of [
       "nameNew",
       "auto",
       "wrong",
-      "oldText",
+      "photoOld",
       "photo",
       "first",
       "empty",

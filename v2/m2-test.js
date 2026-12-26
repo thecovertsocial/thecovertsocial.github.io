@@ -147,6 +147,8 @@ for (const patch of [
   assert.equal(describe(job, { ...bottle, ...patch }).status, "manual");
 for (const change of [
   { source: "javascript:void(0)" },
+  { date: "2050-10-04" },
+  { fields: { abv: "45", proof: "80" } },
   { fields: { notes: "x" } },
   { strong: false },
 ]) {
@@ -154,6 +156,28 @@ for (const change of [
   Object.assign(j.candidates[0], change);
   assert.equal(
     describe({ ...job, result: JSON.stringify(j) }, bottle).status,
+    "failed",
+  );
+}
+for (const fake of [
+  { status: "review" },
+  {
+    observations: [
+      { amount: 100, kind: "Completed sale", source: "untrusted" },
+    ],
+  },
+  {
+    listing: {
+      name: "Test",
+      entries: [
+        { amount: 110, kind: "Auction result", url: "https://example.test/" },
+      ],
+    },
+  },
+]) {
+  const altered = { ...JSON.parse(job.result), ...fake };
+  assert.equal(
+    describe({ ...job, result: JSON.stringify(altered) }, bottle).status,
     "failed",
   );
 }

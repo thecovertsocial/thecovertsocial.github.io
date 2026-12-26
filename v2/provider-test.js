@@ -238,7 +238,16 @@ try {
   assert.equal(await field("value").inputValue(), "");
   await click("close");
   await click("Add bottle");
-  let found = 0;
+  let found = 0,
+    replacements = 0;
+  // The first scan adds a photo. Later scans must explicitly approve
+  // replacing the previous synthetic fixture in this same open editor.
+  const replacePhoto = async (dialog) => {
+    assert.equal(dialog.message(), "Replace this bottle’s photo?");
+    replacements++;
+    await dialog.accept();
+  };
+  p.on("dialog", replacePhoto);
   for (const [, name, upc, , other] of cases) {
     const local = suggestions(reference, "0" + upc);
     assert(validCode(upc));
@@ -269,6 +278,8 @@ try {
       found++;
     } else assert.equal(await p.locator("#matches button").count(), 0);
   }
+  p.off("dialog", replacePhoto);
+  assert.equal(replacements, cases.length - 1);
   assert.equal(found, 36);
   assert.equal(external.length, 0);
   console.log(
