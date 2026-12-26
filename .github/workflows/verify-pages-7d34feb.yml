@@ -1,0 +1,33 @@
+name: Verify live Covert Social 2.0
+on:
+  push:
+    branches: [covert-social-verify-7d34feb]
+    paths:
+      [
+        .github/workflows/verify-pages-7d34feb.yml,
+        v2/ops/verify-pages-7d34feb.js,
+      ]
+permissions:
+  contents: read
+jobs:
+  live:
+    if: github.repository == 'thecovertsocial/thecovertsocial.github.io' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 7d34feb99687721fcb4a5b82514017ef6712b63e
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: v2
+      - name: Verify HTTPS, static bytes, signed-out UI and offline reload
+        run: node v2/ops/verify-pages-7d34feb.js
