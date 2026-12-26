@@ -1,10 +1,14 @@
-# Gift release candidate — collector-first
+# Covert Social 2.0 release
 
-Source milestone `7545761`. The modern preview design is accepted. This branch prioritizes the collection and preserves tasting fields. Production remains unchanged.
+## Production live · 26 December 2026
+
+[Open Covert Social](https://thecovertsocial.github.io/). The owner approved the exact static commit `7d34feb`. A direct fast-forward from `70461f1` published it on `main`. [GitHub Pages deployment](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51996701883) and [live verification](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51997028080) passed. The public HTTPS root and 34 runtime files match the approved release. Desktop and mobile Chrome verified signed-out startup, service worker activation, offline lock, reconnection and guest access denial without a token.
+
+See the [release record and rollback instructions](PAGES-RELEASE.md) and [Version 1.3 website recovery copy](https://github.com/thecovertsocial/thecovertsocial.github.io/tree/v1.3-recovery). No Firebase, billing or customer data changes were made. Production checks used no customer accounts or guest tokens. The staging and preflight notes below are historical.
 
 ## Firebase review complete · 26 December 2026
 
-Avery confirmed the physical iPhone pass and approved the interface and functionality. [Release and rollback record](PAGES-RELEASE.md) supersedes the remaining staging checklist below. [Both CI jobs passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51961383733) on `92ab6e8`. The [static candidate](https://github.com/thecovertsocial/thecovertsocial.github.io/tree/covert-social-pages-rc) is `7d34feb`, based directly on the live 1.3 commit. The [recovery tag](https://github.com/thecovertsocial/thecovertsocial.github.io/tree/v1.3-recovery) and reverse commit were verified. The candidate has not been published to Pages. The production registration, sign-in provider, authorized domain, billing status and active policy were checked read-only. The temporary session was closed. The release record describes the remaining client responsibilities for sharing and deleted records. [The extended security and compatibility checks passed both jobs](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51994597803) on `5e633e9`. The static candidate is unchanged. The website change requires separate final deployment approval. No production accounts, inventory, billing, settings, rules or hosting have changed.
+Avery confirmed the physical iPhone pass and approved the interface and functionality. [Release and rollback record](PAGES-RELEASE.md) supersedes the remaining staging checklist below. [Both CI jobs passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51961383733) on `92ab6e8`. The [static candidate](https://github.com/thecovertsocial/thecovertsocial.github.io/tree/covert-social-pages-rc) is `7d34feb`, based directly on the live 1.3 commit. The [recovery tag](https://github.com/thecovertsocial/thecovertsocial.github.io/tree/v1.3-recovery) and reverse commit were verified. The production registration, sign-in provider, authorized domain, billing status and active policy were checked read-only. The temporary session was closed. The release record describes the remaining client responsibilities for sharing and deleted records. [The extended security and compatibility checks passed both jobs](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51994597803) on `5e633e9`. The static candidate was unchanged by those tests.
 
 ## Hosted staging is live · 25 December 2026
 
@@ -30,11 +34,11 @@ The expanded [browser test at `cb42cdc`](https://github.com/thecovertsocial/thec
 | Recovery | The downloaded Excel worksheet contained the expected name and note. Restoring the original JSON reversed the quantity change. A fresh export after reload matched the complete original record. After deletion the same restore was rejected and the inventory stayed empty. |
 | Web app | A disposable regular Chromium profile reported no manifest or installability errors. At 375 px, automated axe scans of sign-in, registration and reset found no violations in the tested WCAG rule sets. These checks cannot certify Safari, actual installation, assistive technology or email delivery. |
 
-### Remaining release checks
+### Original staging checklist
 
 1. On iPhone, open the [staging URL](https://covert-dev-gift.web.app/) in Safari, use **Share → Add to Home Screen** and enable **Open as Web App** if offered. Check standalone relaunch, autofill, keyboard, camera permission, a physical barcode, label rotation, offline OCR, sleep, reconnect, update and reinstall. Use a dedicated test mailbox for the actual recovery email. No live email was requested by automation.
 2. On two physical devices, verify sync, simultaneous edits, invitation and guest QR scanning, open-view revocation and a backup. The earlier iPhone camera result was on a prior build.
-3. Keep this rehearsal limited to synthetic data. Open registration consumes free quota. Owners and managers are trusted publishers. A projected guest snapshot does not constrain an authorized publisher who deliberately chooses other fields. Review the [policy limitations](ops/gift-rules-audit.json), production compatibility, Spark headroom, private backup and rollback procedure in [MIGRATION.md](MIGRATION.md) before seeking separate production authorization. No release to production is authorized.
+3. Keep this rehearsal limited to synthetic data. Open registration consumes free quota. Owners and managers are trusted publishers. A projected guest snapshot does not constrain an authorized publisher who deliberately chooses other fields. Review the [policy limitations](ops/gift-rules-audit.json), production compatibility, Spark headroom, private backup and rollback procedure in [MIGRATION.md](MIGRATION.md) before seeking separate production authorization. The staging exercise did not authorize a production release.
 
 ### Earlier checkpoints
 
