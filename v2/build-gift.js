@@ -11,6 +11,8 @@ import {
 import { createHash } from "node:crypto";
 import { PNG } from "pngjs";
 import { stagingConfig } from "./gift-config.js";
+import { gunzipSync } from "node:zlib";
+import { verifyFeeds } from "./intelligence/feeds.js";
 import { verifyCatalog } from "./intelligence/research.js";
 const mode = process.argv.slice(2);
 if (
@@ -145,6 +147,9 @@ await build({
   splitting: true,
   chunkNames: "module-[hash]",
   define: {
+    __PRICE_INDEX__: JSON.stringify(
+      JSON.parse(gunzipSync(verifyFeeds())).prices,
+    ),
     __GIFT_MODE__: JSON.stringify(name),
     __FIREBASE__: "true",
     __GIFT_PROJECT__: JSON.stringify(project),

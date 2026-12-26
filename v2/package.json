@@ -12,6 +12,8 @@
     "test:pages": "npm run build:pages && node pages-test.js",
     "build:staging": "node build-gift.js --staging",
     "test:staging": "node gift-stage-test.js",
+    "test:recognition": "node recognition-test.js",
+    "study:recognition": "npm run build:gift && node recognition-study.js",
     "test:gift": "node gift-test.js",
     "build:firebase": "node build.js --firebase-demo",
     "test:firebase": "node firebase-test.js",

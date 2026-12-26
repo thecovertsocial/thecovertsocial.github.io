@@ -1,5 +1,7 @@
 // Public, pinned reference data only. No inventory or account access.
-import { createMatcher } from "./intelligence/matcher.js";
+import { createRecognizer } from "./intelligence/recognition.js";
+import { indexPrices } from "./intelligence/listings.js";
+const price = indexPrices(__PRICE_INDEX__);
 async function initialize() {
   const response = await fetch("./catalog.bin", {
     credentials: "omit",
@@ -18,13 +20,13 @@ async function initialize() {
   const stream = new Blob([raw])
     .stream()
     .pipeThrough(new DecompressionStream("gzip"));
-  return createMatcher(await new Response(stream).json());
+  return createRecognizer(await new Response(stream).json());
 }
 const ready = initialize();
-self.onmessage = async ({ data: { ticket, row } }) => {
+self.onmessage = async ({ data: { ticket, row, text } }) => {
   try {
     const lookup = await ready;
-    self.postMessage({ ticket, candidates: lookup(row) });
+    self.postMessage({ ticket, ...lookup(row, text), listing: price(row) });
   } catch {
     self.postMessage({ ticket, unavailable: true });
   }

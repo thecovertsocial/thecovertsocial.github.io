@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { verifyCatalog } from "./intelligence/research.js";
+import { verifyFeeds } from "./intelligence/feeds.js";
+import { createRecognizer } from "./intelligence/recognition.js";
+import { indexPrices } from "./intelligence/listings.js";
+import { readFacts } from "./label-facts.js";
+import { reference } from "./reference.js";
+const lookup = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
+const price = indexPrices(JSON.parse(gunzipSync(verifyFeeds())).prices);
+const sample = JSON.parse(readFileSync("docs/recognition-sample.json"));
+assert.equal(sample.length, 42);
+let delivered = 0;
+for (const { name, expected, abv, size } of sample) {
+  const labels = lookup({ name }).candidates;
+  assert(labels.length <= 3);
+  if (labels.some((x) => x.id === expected)) delivered++;
+  for (const x of labels.filter((c) => c.strong)) {
+    assert.equal(x.id, expected);
+    for (const field of [
+      "size",
+      "year",
+      "edition",
+      "abv",
+      "proof",
+      "barcode",
+      "price",
+      "value",
+    ])
+      assert(!x.fields[field]);
+  }
+  const viaPhoto = lookup(
+    { name: "" },
+    name + " " + abv + "% ABV " + size + " mL",
+  );
+  assert(!viaPhoto.candidates.some((x) => x.strong));
+  assert.equal(+viaPhoto.hints.size, size);
+  assert.equal(+viaPhoto.hints.abv, abv);
+}
+assert(delivered >= 22);
+for (const name of [
+  "Four Roses",
+  "Eagle Rare 17 Year",
+  "Barrel Proof",
+  "Unlisted Private Pick 2025",
+  "Eagle Rare 2022",
+  "Hibiki",
+  "Tequila",
+  "Highland single malt",
+  "Special Reserve",
+  "Redbreast 12 private barrel",
+]) {
+  assert(!lookup({ name }).candidates.some((x) => x.strong), name);
+}
+const name = "Redbreast 12";
+for (const extra of [
+  { edition: "Single barrel" },
+  { year: "2012" },
+  { brand: "Private" },
+  { barcode: "1234567890128" },
+  { proof: "120" },
+  { abv: "80" },
+  { age: "21" },
+])
+  assert(!lookup({ name, ...extra }).candidates.some((c) => c.strong));
+const found = lookup({ name }).candidates[0];
+assert(
+  found.strong &&
+    found.fields.distillery === "Midleton Distillery" &&
+    !found.fields.size,
+);
+assert(
+  !lookup({ name: "", size: "750" }, "Redbreast 12 year old 70 cl").candidates
+    .length,
+);
+assert(
+  !lookup(
+    { name: "", barcode: "080244009236" },
+    "Redbreast 12 year old 40% ABV",
+  ).candidates.length,
+);
+assert(
+  !lookup({ name: "", edition: "Spring 2026" }, "Four Roses").candidates.length,
+);
+assert.deepEqual(readFacts("12-YEAR OLD · 40,5% VOL · 81 PROOF · 0.7L").hints, {
+  age: "12",
+  abv: "40.5",
+  proof: "81",
+  size: "700",
+});
+for (const s of ["45% ABV 80 Proof", "1L 700 mL", "12 Year and 15 year"]) {
+  assert(readFacts(s).ambiguous);
+  assert(lookup({ name: "" }, "Redbreast " + s).conflict);
+}
+const known = { name: "1792 Small Batch" };
+const checked = lookup(known).candidates[0];
+assert.equal(checked.fields.abv, "46.85");
+assert.equal(price({ ...known, ...checked.fields }).size, 750);
+for (const c of [
+  { proof: 85 },
+  { abv: 45 },
+  { age: 12 },
+  { size: 700 },
+  { year: 2024 },
+  { edition: "Anniversary" },
+  { brand: "Another label" },
+  { barcode: "1234567890128" },
+])
+  assert.equal(price({ ...known, ...c }), undefined);
+assert.equal(price({ name: "1792" }), undefined);
+assert.equal(indexPrices([price(known), price(known)])(known), undefined);
+let family = 0,
+  expressions = 0;
+for (const r of reference) {
+  const auto = lookup({ name: r.name }).candidates.find((x) => x.strong);
+  if (!auto) continue;
+  assert.equal(auto.fields.brand, r.brand);
+  assert.equal(auto.fields.category, r.category);
+  assert(
+    !auto.fields.size &&
+      !auto.fields.price &&
+      !auto.fields.value &&
+      !auto.fields.barcode,
+  );
+  if (auto.family) family++;
+  else {
+    expressions++;
+    assert.equal(auto.fields.abv, r.abv);
+  }
+}
+console.log(
+  "PASS ranked review",
+  delivered,
+  "of 42, conflicts and ambiguities, checked expressions",
+  expressions,
+  "additional family-only fills",
+  family,
+);

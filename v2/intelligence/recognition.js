@@ -1,0 +1,304 @@
+// Catalog retrieval runs in a dedicated device worker. OCR and incomplete
+// labels can propose a result but cannot approve it.
+import { createMatcher, candidate } from "./matcher.js";
+import { readFacts } from "../label-facts.js";
+import { reference } from "../reference.js";
+import { sameCode } from "../providers.js";
+
+const words = (value) =>
+  String(value ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}|['’]/gu, "")
+    .toLowerCase()
+    .replace(/\bwhisky\b/g, "whiskey")
+    .replace(/\bbib\b/g, "bottled in bond")
+    .replace(/\b(\d{1,2})[ -]?(?:years?|yrs?|yo|y)\b(?: old\b)?/g, "$1")
+    .match(/[\p{L}0-9]+/gu) || [];
+const key = (s) => words(s).join(" ");
+const common = new Set(
+  "a the de an and with of for in by on old aged years year yrs yo batch single double proof barrel cask barrels bottled distillery distilled alc abv vol alcohol volume alcvol Kentucky canadian scotch irish american straight tennessee highland lowland islay speyside whiskey bourbon rye malt vodka tequila cognac liqueur rum gin spirit spirits blended blend small special reserve bottle estate hand made imported product usa limited edition signature dry london extra original gold white black select red bond still pot premium oak wood strength ml cl"
+    .toLowerCase()
+    .split(" "),
+);
+const salient = (x) => !common.has(x) && x.length > 1 && !/^\d+$/.test(x);
+const personalRelease =
+  /\b(private|pick|store|barrel proof|cask strength|single barrel|vintage|release|limited|batch\s*#?\s*\d+|edition|(?:19|20)\d\d)\b/i;
+const specific = (value) => new Set(words(value).filter(salient));
+const differs = (a, b, tolerance = 0) =>
+  a && b && Math.abs(Number(a) - Number(b)) > tolerance;
+const mismatched = (r, q) =>
+  differs(r.age, q.age) ||
+  differs(r.abv, q.abv, 0.051) ||
+  differs(r.proof, q.proof, 0.11) ||
+  differs(r.proof, q.abv && 2 * q.abv, 0.11) ||
+  differs(r.abv, q.proof && q.proof / 2, 0.055);
+const units =
+  /\b\d{1,4}(?:[.,]\d+)?\s*(?:ml|cl|l|proof|%\s*(?:alc\/?vol|alc|vol|abv)?)(?!\p{L})/giu;
+function facts(row, text) {
+  const { hints, ambiguous } = readFacts(text);
+  const conflict =
+    ambiguous ||
+    mismatched(hints, row) ||
+    differs(hints.size, row.size) ||
+    differs(row.proof, row.abv && 2 * row.abv, 0.11);
+  return { hints, conflict, q: { ...row, ...hints } };
+}
+export function createRecognizer(rows) {
+  const baseline = createMatcher(rows);
+  const index = new Map();
+  const entries = rows.map((r) => {
+    const brand = words(r.brand),
+      identity = new Set(words(r.label + " " + r.category));
+    const keys = [
+      ...new Set([
+        ...brand.filter(salient),
+        ...brand.filter((w) => /^\d{4}$/.test(w)),
+        ...specific(r.distillery),
+      ]),
+    ];
+    const item = {
+      r,
+      brand,
+      keys,
+      identity,
+      details: specific(r.style + " " + (r.edition || "")),
+    };
+    for (const k of keys) {
+      if (!index.has(k)) index.set(k, []);
+      index.get(k).push(item);
+    }
+    return item;
+  });
+  // Automatic completion requires an exact checked name or a distinctive
+  // typed expression. A photograph always goes through human review.
+  return (row, photoText = "") => {
+    const photo = !!photoText;
+    const text = String(photoText || row.name || "").slice(0, 600);
+    const { hints, conflict, q } = facts(row, text);
+    if (conflict) return { candidates: [], hints: {}, conflict: true };
+    const raw = text.replace(units, " ");
+    const typed = String(row.name || "").trim();
+    const checked = reference.find((x) => key(x.name) === key(typed));
+    const barcode = reference.find((x) => sameCode(row.barcode, x.barcode));
+    if (
+      barcode &&
+      (differs(barcode.size, q.size) ||
+        mismatched(barcode, q) ||
+        (checked && barcode !== checked))
+    )
+      return { candidates: [], hints: {}, conflict: true };
+    if (
+      checked &&
+      !photo &&
+      !row.barcode &&
+      !row.edition &&
+      !row.year &&
+      !mismatched(checked, q) &&
+      !differs(checked.size, q.size) &&
+      ["brand", "category", "country", "region"].every(
+        (k) => !row[k] || !checked[k] || key(row[k]) === key(checked[k]),
+      )
+    ) {
+      // A known expression without a scanned SKU establishes its family only.
+      // Preserve richer two-source matches where available.
+      const cross = baseline({ ...row, name: typed }).find((c) => c.strong);
+      if (cross) return { candidates: [cross], hints };
+      if (!personalRelease.test(typed) && !/rare breed/i.test(typed)) {
+        const { brand, category } = checked;
+        return {
+          candidates: [
+            {
+              id: "ref-" + checked.barcode,
+              label: checked.name,
+              fields: { brand, category },
+              conflicts: [],
+              confidence: "Medium",
+              source: checked.source,
+              date: "2025-08-03",
+              strong: true,
+              family: true,
+            },
+          ],
+          hints,
+        };
+      }
+    }
+    const original = photo ? [] : baseline({ ...row, name: typed });
+    const auto = original.find((c) => c.strong);
+    if (
+      auto &&
+      !differs(checked?.size, q.size) &&
+      !row.year &&
+      !row.edition &&
+      !mismatched(auto.fields, q) &&
+      (!personalRelease.test(typed) ||
+        (checked &&
+          checked.proof &&
+          !/private|pick|vintage|release|limited|edition/i.test(typed))) &&
+      !/\b(?:batch|lot|no)\s*#?\s*\d+/i.test(typed)
+    ) {
+      return { candidates: [auto], hints };
+    }
+    const query = words(
+      [raw, row.brand, row.edition, row.year].filter(Boolean).join(" "),
+    );
+    const have = new Set(query);
+    const ids = new Set(
+      original.map((c) => entries[+c.id - 1]).filter(Boolean),
+    );
+    for (const w of have) for (const e of index.get(w) || []) ids.add(e);
+    const ranked = [];
+    const explicitYear = row.year || raw.match(/\b(?:19|20)\d\d\b/)?.[0];
+    const varieties = [
+      "bourbon",
+      "scotch",
+      "tequila",
+      "cognac",
+      "rum",
+      "gin",
+      "vodka",
+      "mezcal",
+      "rye",
+      "reposado",
+      "anejo",
+      "blanco",
+      "peated",
+      "unpeated",
+    ];
+    for (const { r, keys, identity, brand, details } of ids) {
+      if (r.conflict || mismatched(r, q)) continue;
+      const anchors = keys.filter((w) => have.has(w));
+      const hits = brand.filter((w) => have.has(w));
+      // A common label word alone should never make a rare bottle appear.
+      if (
+        photo &&
+        !hits.some(
+          (w) =>
+            w.length >= 4 ||
+            (!common.has(w) && have.has(w) && hits.length >= 2),
+        )
+      )
+        continue;
+      if (
+        !anchors.length ||
+        !hits.length ||
+        !hits.some((w) => salient(w) || /^\d{4}$/.test(w))
+      )
+        continue;
+      if (hits.length < Math.ceil(brand.filter(salient).length * 0.55))
+        continue;
+      if (explicitYear && !identity.has(explicitYear)) continue;
+      if (q.age && !r.age && !identity.has(String(q.age))) continue;
+      if (varieties.some((w) => have.has(w) && !identity.has(w))) continue;
+      const uncommon = query.filter(salient);
+      const missing = uncommon.filter(
+        (w) => !identity.has(w) && !keys.includes(w),
+      );
+      if (uncommon.length && missing.length === uncommon.length) continue;
+      if (!photo && missing.length > Math.max(1, uncommon.length * 0.4))
+        continue;
+
+      const coverage = [...have].filter((w) => identity.has(w));
+      const quality = anchors.reduce(
+        (n, w) => n + Math.log(1 + rows.length / index.get(w).length),
+        0,
+      );
+      const score =
+        quality +
+        6 * hits.length -
+        5 * (brand.length - hits.length) +
+        coverage.reduce((n, w) => n + (salient(w) ? 6 : 2), 0) -
+        [...details].filter((w) => !have.has(w)).length * 3 -
+        missing.length * 3 +
+        (q.age && r.age ? 16 : r.age && !have.has(r.age) ? -6 : 0) +
+        (have.has(r.age) ? 12 : 0) +
+        ((q.abv && r.abv) || (q.proof && r.proof) ? 10 : 0) +
+        (r.edition ? (explicitYear ? 12 : -8) : 0);
+      const c = candidate(r, { ...row, name: typed }, false);
+      c.strong = false;
+      c.confidence = "Review";
+      if (
+        c.conflicts.some(
+          (k) =>
+            ![
+              "barcode",
+              "type",
+              "region",
+              "country",
+              "distillery",
+              "mashBill",
+            ].includes(k),
+        )
+      )
+        continue;
+      if (q.edition && !words(q.edition).every((w) => identity.has(w)))
+        continue;
+      if (
+        barcode &&
+        !words(barcode.brand)
+          .filter(salient)
+          .every((w) => identity.has(w))
+      )
+        continue;
+      if (
+        r.edition &&
+        !explicitYear &&
+        !row.edition &&
+        !words(r.edition).every((w) => have.has(w))
+      )
+        continue;
+      if (r.age && !q.age && !have.has(r.age) && !details.size) continue;
+      if (
+        photo &&
+        typed &&
+        words(typed)
+          .filter(salient)
+          .some((w) => !identity.has(w) && !keys.includes(w))
+      )
+        continue;
+      ranked.push({ score, c });
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    const best = ranked[0]?.c;
+    // A fully spelled, unique standard expression can identify the product.
+    // Numeric and release-specific fields still need independent evidence.
+    if (
+      best &&
+      !photo &&
+      !row.barcode &&
+      !row.year &&
+      !row.edition &&
+      !best.conflicts.length &&
+      !best.fields.edition &&
+      !personalRelease.test(typed + " " + best.label) &&
+      new URL(best.source).pathname.length > 1
+    ) {
+      const exact = (c) =>
+        key(c.fields.brand + " " + c.fields.type) === key(typed);
+      if (
+        exact(best) &&
+        ranked.filter((x) => exact(x.c)).length === 1 &&
+        specific(typed).size >= 2 &&
+        (!best.fields.age || have.has(best.fields.age)) &&
+        ranked.every(
+          (x) =>
+            x.c === best || key(x.c.fields.brand) !== key(best.fields.brand),
+        )
+      ) {
+        const { brand, category, type } = best.fields;
+        return {
+          candidates: [
+            {
+              ...best,
+              fields: { brand, category, type },
+              strong: true,
+              confidence: "Medium",
+            },
+          ],
+          hints,
+        };
+      }
+    }
+    return { candidates: ranked.slice(0, 3).map((x) => x.c), hints };
+  };
+}

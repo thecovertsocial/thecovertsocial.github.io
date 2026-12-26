@@ -1468,3 +1468,73 @@ label.file {
     display: none;
   }
 }
+
+/* Review an expression and its evidence in the editor without another modal. */
+.label-help {
+  overflow-wrap: anywhere;
+}
+.label-help small,
+#listing small {
+  display: block;
+  margin: 5px 0;
+  color: var(--soft);
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 400;
+}
+.label-help button {
+  display: block;
+  min-height: 46px;
+  line-height: 1.4;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.label-help a,
+#listing a {
+  color: inherit;
+  display: inline-block;
+  text-underline-offset: 3px;
+  padding: 12px 0;
+}
+#listing:not(:empty) {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+#listing summary {
+  padding: 14px 0;
+  cursor: pointer;
+  font-size: 14px;
+}
+#listing p {
+  font-size: 13px;
+}
+
+dialog:has(#editor) {
+  scroll-padding-block: 76px 140px;
+}
+#editor #preview .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 7px;
+}
+#editor #preview .row img {
+  width: 100%;
+  max-width: 94px;
+  max-height: 92px;
+  object-fit: contain;
+}
+#editor #preview .row button {
+  padding-inline: 11px;
+}
+#editor #matches details {
+  margin-bottom: 16px;
+}
+#editor #matches summary {
+  padding: 12px 0;
+  font-size: 14px;
+}
+#editor #label-text {
+  min-height: 120px;
+}

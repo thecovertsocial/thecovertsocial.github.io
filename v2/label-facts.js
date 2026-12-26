@@ -1,0 +1,43 @@
+// Explicit units only. Avoid treating release years or a printed price as proof.
+export const labelHints = (text) => readFacts(text).hints;
+export function readFacts(text) {
+  let ambiguous = false;
+  const fields = {};
+  const source = String(text).slice(0, 600);
+  const number = (s) => Number(s.replace(",", "."));
+  function unique(field, pattern, convert, max) {
+    const values = new Set(
+      [...source.matchAll(pattern)].map((m) => convert(number(m[1]), m[2])),
+    );
+    const [v] = values;
+    if (values.size > 1) ambiguous = true;
+    if (values.size === 1 && v > 0 && v <= max) fields[field] = String(v);
+  }
+  unique("age", /\b(\d{1,2})[ -]*(?:years?|yrs?|yo|y)\b/gi, (v) => v, 99);
+  unique(
+    "abv",
+    /\b(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:alc|abv|vol)\b/gi,
+    (v) => v,
+    100,
+  );
+  unique("proof", /\b(\d{1,3}(?:[.,]\d{1,2})?)\s*proof\b/gi, (v) => v, 200);
+  unique(
+    "size",
+    /\b(\d{1,4}(?:[.,]\d+)?)\s*(ml|cl|l)\b/gi,
+    (v, u) => {
+      const size = v * { ml: 1, cl: 10, l: 1000 }[u.toLowerCase()];
+      return Math.abs(size - Math.round(size)) < 1e-6 ? Math.round(size) : NaN;
+    },
+    5000,
+  );
+  if (
+    fields.abv &&
+    fields.proof &&
+    Math.abs(+fields.proof - 2 * fields.abv) > 0.11
+  ) {
+    ambiguous = true;
+    delete fields.abv;
+    delete fields.proof;
+  }
+  return { hints: fields, ambiguous };
+}

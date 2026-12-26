@@ -458,7 +458,11 @@ async function save(rows) {
     render();
     toast("Saved on this device. Reconnect to sync.");
   };
-  if (offline || state.pending) return stage();
+  // A modal deliberately defers background refresh. After a reconnect,
+  // attempt the ordinary conflict-checked transaction without replacing the
+  // open draft. Pending local edits must still reconcile against their base.
+  if (state.pending || (offline && (!gift || !navigator.onLine)))
+    return stage();
   try {
     const result = await api("save", {
       owner: state.owner,
@@ -466,6 +470,7 @@ async function save(rows) {
       rows,
       base: state.rows,
     });
+    if (gift) offline = false;
     state = { ...state, rows, rev: result.rev, intel: result.intel };
   } catch (e) {
     if (isNetwork(e)) return stage();
@@ -792,7 +797,7 @@ function edit(x) {
  <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${select("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><section class="priceSearch"><h3>Price references</h3>
  <p>Check Open Prices sends just the barcode. Review dated USD observations before adding one to history. Your estimate stays unchanged.</p>
  ${btn("prices", "Check Open Prices", Search)}
- <div id="quotes" aria-live="polite"></div></section><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
+ <div id="quotes" aria-live="polite"></div>${gift ? '<div id="listing" aria-live="polite"></div>' : ""}</section><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
  <details><summary>Organization & notes</summary>${select("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
  <footer>${x ? "" : '<label class="check"><input type="checkbox" id="batch">Scan another after saving</label>'}${submit("Save bottle")}</footer></form>`,
   );
@@ -800,7 +805,14 @@ function edit(x) {
   $("#editor").elements.namedItem("name").oninput = (e) =>
     suggest(e.target.value);
   const form = $("#editor");
-  if (__GIFT_MODE__) attachCatalog(form, !x, () => showPrices(form));
+  if (__GIFT_MODE__) {
+    attachCatalog(form, !x, () => showPrices(form));
+    form.addEventListener("gift:catalog-error", () => signal("catalog"));
+    form.addEventListener("gift:lookup", (e) =>
+      identify(e.detail, true).catch((err) => toast(err.message)),
+    );
+  }
+  let capture = 0;
   form.elements.barcode.oninput = (e) => {
     suggest(e.target.value);
     showPrices(form);
@@ -813,30 +825,48 @@ function edit(x) {
   showPrices(form);
   for (const id of ["camera", "photo"])
     $("#" + id).onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const ticket = ++capture;
       try {
-        const image = await createImageBitmap(e.target.files[0]),
+        const image = await createImageBitmap(file),
           scale = Math.min(1, 1100 / Math.max(image.width, image.height)),
           c = document.createElement("canvas");
         c.width = image.width * scale;
         c.height = image.height * scale;
         c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
         image.close();
-        if (!form.isConnected) return;
+        if (!form.isConnected || ticket !== capture) return;
+        if (draft.photo && !confirm("Replace this bottle’s photo?")) return;
         stream?.stop();
+        form.dispatchEvent(new Event("gift:photo"));
+        scanRequest++;
+        $("#matches").replaceChildren();
         draft = {
           ...draft,
           photoCredit: "",
           photo: c.toDataURL("image/jpeg", 0.79),
         };
         preview();
+        const photo = draft.photo;
+        const active = () =>
+          form.isConnected && capture === ticket && draft.photo === photo;
         try {
           const reader = await barcodeReader();
-          if (!form.isConnected) return;
+          if (!active()) return;
           const code = (await reader.decodeFromCanvas(c)).getText();
+          if (!active()) return;
           if (!validCode(code)) throw Error();
           await identify(code);
+          if (
+            gift &&
+            active() &&
+            !matches.length &&
+            !form.elements.namedItem("name").value
+          )
+            await readLabel();
         } catch {
-          await readLabel();
+          if (active()) await readLabel();
         }
       } catch {
         toast("Choose a supported photo.");
@@ -851,6 +881,15 @@ async function identify(code, external = false) {
   const form = $("#editor");
   if (!form) return;
   code = code.trim();
+  const prior = form.elements.barcode.value.trim();
+  if (
+    gift &&
+    prior &&
+    prior !== code &&
+    !sameCode(prior, code) &&
+    !confirm("The scanned barcode differs. Replace the entered code?")
+  )
+    return;
   form.elements.barcode.value = code;
   if (gift) form.dispatchEvent(new Event("gift:barcode"));
   showPrices(form);
@@ -899,11 +938,59 @@ async function readLabel() {
     photo = draft.photo;
   const zone = $("#matches");
   if (!photo) return;
+  const current = ++scanRequest;
   zone.innerHTML = '<p role="status">Reading label on this device…</p>';
   try {
     const text = await recognize(photo);
-    if (!form.isConnected || draft.photo !== photo) return;
+    if (!form.isConnected || draft.photo !== photo || current !== scanRequest)
+      return;
     const hints = labelHints(text);
+    if (__GIFT_MODE__) {
+      // Keep exact personal and imported references available alongside
+      // catalog review. Do not send any private rows into the worker.
+      const normalized = " " + normalize(text).trim() + " ";
+      const custom = [...state.rows, ...references].filter(
+        (r) =>
+          r.name &&
+          normalized.includes(" " + normalize(r.name).trim() + " ") &&
+          ["age", "abv", "proof", "size"].every(
+            (k) => !r[k] || !hints[k] || +r[k] === +hints[k],
+          ),
+      );
+      matches = suggestions(custom, text);
+      zone.innerHTML = `<details><summary>Review label text</summary><label>Correct the words read on this device<textarea id="label-text" maxlength="600">${esc(text)}</textarea></label><p>${esc(
+        Object.entries(hints)
+          .map(([k, v]) => labels[k] + " " + v)
+          .join(" · "),
+      )}</p><button type="button" id="rematch">Search corrected text</button></details>`;
+      if (matches.length)
+        zone.insertAdjacentHTML(
+          "beforeend",
+          matches
+            .map((m, i) => btn("pick:" + i, "Saved label · " + m.name, Plus))
+            .join(""),
+        );
+      $("#rematch").onclick = () => {
+        const corrected = $("#label-text").value.trim();
+        if (!corrected) return toast("Enter the brand and expression first.");
+        matches = [];
+        zone.querySelectorAll("[data-act]").forEach((b) => b.remove());
+        zone.querySelector("details").open = false;
+        zone.querySelector("details p").textContent = "";
+        form.dispatchEvent(
+          new CustomEvent("gift:label", { detail: corrected }),
+        );
+      };
+      if (!text.trim()) {
+        zone.insertAdjacentHTML(
+          "afterbegin",
+          "<p>Try a closer photo in even light, or type the name.</p>",
+        );
+        return;
+      }
+      form.dispatchEvent(new CustomEvent("gift:label", { detail: text }));
+      return;
+    }
     suggest(text);
     if (matches.length) matches = matches.map((m) => ({ ...hints, ...m }));
     if (!matches.length && Object.keys(hints).length) {
@@ -923,7 +1010,8 @@ async function readLabel() {
         "<p>No match. Type the brand and name, or try a closer photo.</p>",
       );
   } catch {
-    if (form.isConnected)
+    if (gift) signal("ocr");
+    if (form.isConnected && draft.photo === photo && current === scanRequest)
       zone.innerHTML =
         "<p>Unable to read this label. Enter a name or try a well-lit photo.</p>";
   }
@@ -1003,7 +1091,7 @@ function showPrices(form, online = [], message = "") {
       .slice(0, 6)
       .map(
         (q, i) =>
-          `<div class="priceOption">${btn("usePrice:" + i, money(q.amount) + " · " + q.kind, Plus)}<span>${esc(q.date)} · ${esc(q.source)} · Low confidence</span></div>`,
+          `<div class="priceOption">${btn("usePrice:" + i, money(q.amount) + " · " + q.kind, Plus)}<span>${esc(q.date)} · USD · ${esc(q.source)} · Low confidence</span></div>`,
       )
       .join("");
 }
@@ -1114,7 +1202,8 @@ function settings() {
   return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
  ${btn("values", prefs.hideValue ? "Show card values" : "Hide card values")}</section>
  ${gift ? '<section class="install"><h2>Keep Covert Social close</h2><p>On iPhone, open this site in Safari, tap Share, then Add to Home Screen. Choose Open as Web App if offered.</p><p>Enable offline access below only on a private device. Keep a backup before clearing browser data.</p></section>' : ""}
- <section><h2>Local catalog</h2>${gift ? "<p>On-device matching checks 12,473 spirits while you enter a name. Review suggestions before saving.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
+ <section><h2>Local catalog</h2>${gift ? "<p>Name and photo matching checks 12,473 spirits on this device. Confirm the label, size and release. Prices are dated references.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
+ ${gift ? `<section><h2>Device diagnostics</h2><p>Errors in this tab only. Nothing is sent or saved.</p><p>Label reader ${counts.ocr} · Catalog ${counts.catalog} · Images ${counts.image} · Interface ${counts.ui}</p></section>` : ""}
  <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel contains bottle fields only.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
  ${mine ? `<p>Edit offline on this private device. Your unencrypted copy syncs on reconnect. Sync before signing out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
  <section><h2>Shared collections</h2>${gift && !mine ? "<p>You manage this collection. Only its owner can invite or remove managers.</p>" : gift && state.rows.length ? "<p>Joining another collection requires an empty, unlinked personal collection.</p>" : `<form id="join">${field("code", "Manager invitation code", "", "text", "required")}${submit("Join collection")}</form>`}
@@ -1189,7 +1278,8 @@ async function formSubmit(id, v) {
         throw Error("Add a price source and observation date.");
       if (
         chosen &&
-        (!sameCode(chosen.code, x.barcode.trim()) ||
+        ((chosen.name && chosen.name !== x.name) ||
+          !sameCode(chosen.code, x.barcode.trim()) ||
           (chosen.size && Number(chosen.size) !== Number(x.size)))
       )
         throw Error(
@@ -1498,6 +1588,8 @@ async function act(key) {
         !draft.photoCredit.includes(" · Rotated")
       )
         draft.photoCredit += " · Rotated";
+      form.dispatchEvent(new Event("gift:photo"));
+      $("#matches").replaceChildren();
       preview();
     } finally {
       img.close();
@@ -1505,6 +1597,8 @@ async function act(key) {
     return;
   }
   if (a === "removePhoto") {
+    $("#editor").dispatchEvent(new Event("gift:photo"));
+    $("#matches").replaceChildren();
     draft = {
       ...draft,
       photoCredit: "",
@@ -1527,6 +1621,7 @@ async function act(key) {
     if (!q) return;
     const fields = form.elements;
     chosen = {
+      name: fields.namedItem("name").value.trim(),
       code: fields.barcode.value.trim(),
       size:
         fields.size.value ||
@@ -1612,6 +1707,7 @@ async function act(key) {
     )
       el.elements.source.value = keepSource + " · " + el.elements.source.value;
     showPrices(el);
+    el.dispatchEvent(new Event("gift:picked"));
     preview();
     $("#matches").innerHTML = "";
     return toast("Review suggested details before saving.");
@@ -1852,8 +1948,12 @@ const ci = __GIFT_MODE__
       toast,
       navigate: act,
     });
+// Session-only counters. No error strings, stack traces, IDs or pictures.
+const counts = { image: 0, ui: 0, ocr: 0, catalog: 0 };
 let reported = false;
 function signal(kind) {
+  if (gift && Object.hasOwn(counts, kind))
+    counts[kind] = Math.min(counts[kind] + 1, 999);
   if (__FIREBASE__ || !canResearch() || reported) return;
   reported = true;
   api("signal", { kind, owner: state.owner }).catch(() => {});
