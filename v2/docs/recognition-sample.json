@@ -1,0 +1,398 @@
+[
+  {
+    "sku": "russells-reserve-single-barrel-27201",
+    "group": "standard",
+    "name": "Russell's Reserve Single Barrel",
+    "age": null,
+    "abv": 55.0,
+    "size": 750,
+    "expected": "2405"
+  },
+  {
+    "sku": "willett-family-estate-rye-4y-22417",
+    "group": "standard",
+    "name": "Willett Family Estate Rye 4Y",
+    "age": 4,
+    "abv": 55.0,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "evan-williams-white-label-bib-22068",
+    "group": "standard",
+    "name": "Evan Williams White Label BIB",
+    "age": 4,
+    "abv": 50.0,
+    "size": 750,
+    "expected": "2251"
+  },
+  {
+    "sku": "rabbit-hole-dareringer-bourbon-s-27003",
+    "group": "standard",
+    "name": "Rabbit Hole Dareringer Px Sherry Cask",
+    "age": null,
+    "abv": 46.5,
+    "size": 750,
+    "expected": "1979"
+  },
+  {
+    "sku": "green-river-bourbon-23447",
+    "group": "standard",
+    "name": "Green River Bourbon",
+    "age": 5,
+    "abv": 45.0,
+    "size": 750,
+    "expected": "1990"
+  },
+  {
+    "sku": "willett-pot-still-reserve-25610",
+    "group": "standard",
+    "name": "Willett Pot Still Reserve",
+    "age": 4,
+    "abv": 47.0,
+    "size": 750,
+    "expected": "1867"
+  },
+  {
+    "sku": "high-west-whiskey-double-rye-22400",
+    "group": "standard",
+    "name": "High West Whiskey Double Rye!",
+    "age": null,
+    "abv": 46.0,
+    "size": 750,
+    "expected": "9234"
+  },
+  {
+    "sku": "brothers-bond-straight-bourbon-23220",
+    "group": "standard",
+    "name": "Brother's Bond Straight Bourbon Hand Selected Batch",
+    "age": null,
+    "abv": 40.0,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "george-dickel-rye-22420",
+    "group": "standard",
+    "name": "George Dickel Rye",
+    "age": null,
+    "abv": 45.0,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "old-forester-rye-22910",
+    "group": "standard",
+    "name": "Old Forester Rye",
+    "age": null,
+    "abv": 50.0,
+    "size": 750,
+    "expected": "9064"
+  },
+  {
+    "sku": "widow-jane-10y-25571",
+    "group": "standard",
+    "name": "Widow Jane 10Y",
+    "age": 10,
+    "abv": 45.5,
+    "size": 750,
+    "expected": "2656"
+  },
+  {
+    "sku": "green-river-wheated-bourbon-23448",
+    "group": "standard",
+    "name": "Green River Wheated Bourbon",
+    "age": 5,
+    "abv": 45.0,
+    "size": 750,
+    "expected": "1991"
+  },
+  {
+    "sku": "wild-turkey-masters-keep-beacon-17662",
+    "group": "allocated",
+    "name": "Wild Turkey Master's Keep Beacon",
+    "age": 10,
+    "abv": 59.0,
+    "size": 750,
+    "expected": "2415"
+  },
+  {
+    "sku": "weller-12y-25555",
+    "group": "allocated",
+    "name": "Weller 12Y",
+    "age": 12,
+    "abv": 45.0,
+    "size": 750,
+    "expected": "2067"
+  },
+  {
+    "sku": "parkers-heritage-collection-20t-17031",
+    "group": "allocated",
+    "name": "Parker's Heritage Collection 20th Edition 14 Year Old Kentucky Straight Bourbon",
+    "age": 14,
+    "abv": 59.0,
+    "size": 750,
+    "expected": "2470"
+  },
+  {
+    "sku": "eagle-rare-17-year-20590",
+    "group": "allocated",
+    "name": "Eagle Rare 17 Year",
+    "age": 17,
+    "abv": 45.0,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "eagle-rare-12y-17112",
+    "group": "allocated",
+    "name": "Eagle Rare 12Y",
+    "age": 12,
+    "abv": 47.5,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "michters-toasted-barrel-strengt-20378",
+    "group": "allocated",
+    "name": "Michter's Toasted Barrel Strength Rye",
+    "age": null,
+    "abv": 51.5,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "weller-full-proof-19791",
+    "group": "allocated",
+    "name": "Weller Full Proof",
+    "age": null,
+    "abv": 57.0,
+    "size": 750,
+    "expected": "2068"
+  },
+  {
+    "sku": "sazerac-rye-18-year-20593",
+    "group": "allocated",
+    "name": "Sazerac Rye 18 Year",
+    "age": 18,
+    "abv": 45.0,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "eagle-rare-25y-18277",
+    "group": "allocated",
+    "name": "Eagle Rare 25Y",
+    "age": 25,
+    "abv": 50.5,
+    "size": 750,
+    "expected": "2519"
+  },
+  {
+    "sku": "e-h-taylor-bottled-in-bond-17643",
+    "group": "allocated",
+    "name": "E.H. Taylor Bottled in Bond",
+    "age": null,
+    "abv": 50.0,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "weller-single-barrel-19710",
+    "group": "allocated",
+    "name": "Weller Single Barrel",
+    "age": null,
+    "abv": 48.5,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "blantons-single-barrel-27090",
+    "group": "allocated",
+    "name": "Blanton's Single Barrel",
+    "age": null,
+    "abv": 46.5,
+    "size": 750,
+    "expected": "2058"
+  },
+  {
+    "sku": "368241",
+    "group": "ON",
+    "name": "Banff Ice Vodka PET",
+    "barcode": "777680005259",
+    "brand": "Banff Ice",
+    "abv": 40.0,
+    "size": 375,
+    "expected": "11391"
+  },
+  {
+    "sku": "43097",
+    "group": "ON",
+    "name": "Olmeca Altos Plata Tequila",
+    "barcode": "080432108260",
+    "brand": "Olmeca",
+    "abv": 40.0,
+    "size": 375,
+    "expected": "10881"
+  },
+  {
+    "sku": "541011",
+    "group": "ON",
+    "name": "Wayne Gretzky Red Cask Whisky",
+    "barcode": "627167099977",
+    "brand": "Wayne Gretzky",
+    "abv": 40.0,
+    "size": 375,
+    "expected": null
+  },
+  {
+    "sku": "216606",
+    "group": "ON",
+    "name": "Grant's Triple Wood Blended Scotch Whisky",
+    "barcode": "5010327000107",
+    "brand": "Grant'S",
+    "abv": 40.0,
+    "size": 375,
+    "expected": "9376"
+  },
+  {
+    "sku": "18863",
+    "group": "ON",
+    "name": "J.P. Wiser's Manhattan Canadian Whisky Cocktail",
+    "barcode": "048415541008",
+    "brand": "J.P. Wiser'S",
+    "abv": 35.0,
+    "size": 375,
+    "expected": null
+  },
+  {
+    "sku": "329342",
+    "group": "ON",
+    "name": "Prince Igor Vodka PET",
+    "barcode": "069321001103",
+    "brand": "Prince Igor",
+    "abv": 40.0,
+    "size": 375,
+    "expected": null
+  },
+  {
+    "sku": "25441",
+    "group": "ON",
+    "name": "Teremana Anejo Tequila",
+    "barcode": "850024564022",
+    "brand": "Teremana",
+    "abv": 40.0,
+    "size": 750,
+    "expected": "10898"
+  },
+  {
+    "sku": "327452",
+    "group": "ON",
+    "name": "Glenmorangie Signet Highland Single Malt Scotch Whisky",
+    "barcode": "5010494574838",
+    "brand": "Glenmorangie",
+    "abv": 46.0,
+    "size": 750,
+    "expected": "9551"
+  },
+  {
+    "sku": "19825",
+    "group": "ON",
+    "name": "Dead Man's Fingers Spiced Rum",
+    "barcode": "5011166058960",
+    "brand": "Dead Man'S Finger",
+    "abv": 43.0,
+    "size": 750,
+    "expected": null
+  },
+  {
+    "sku": "10937",
+    "group": "ON",
+    "name": "Forty Creek Double Barrel Reserve Whisky",
+    "barcode": "069321004517",
+    "brand": "Forty Creek",
+    "abv": 40.0,
+    "size": 750,
+    "expected": "11870"
+  },
+  {
+    "sku": "500231",
+    "group": "ON",
+    "name": "Highland Park 18 Year Old Single Malt Scotch Whisky",
+    "barcode": "5010314066802",
+    "brand": "Highland Park",
+    "abv": 43.0,
+    "size": 750,
+    "expected": "9703"
+  },
+  {
+    "sku": "573956",
+    "group": "ON",
+    "name": "Tanqueray Flor De Sevilla Gin",
+    "barcode": "088076182714",
+    "brand": "Tanqueray",
+    "abv": 41.3,
+    "size": 750,
+    "expected": "4937"
+  },
+  {
+    "sku": "31395",
+    "group": "ON",
+    "name": "Wild Turkey Longbranch Df",
+    "barcode": "721059002899",
+    "brand": "Wild Turkey",
+    "abv": 43.0,
+    "size": 1000,
+    "expected": null
+  },
+  {
+    "sku": "16759",
+    "group": "ON",
+    "name": "Buffalo Trace Kentucky Straight Bourbon Whiskey",
+    "barcode": "080244009229",
+    "brand": "Buffalo Trace",
+    "abv": 45.0,
+    "size": 1000,
+    "expected": "2048"
+  },
+  {
+    "sku": "35481",
+    "group": "ON",
+    "name": "Larceny Bourbon",
+    "barcode": "0096749031535",
+    "brand": "Larceny",
+    "abv": 46.0,
+    "size": 1000,
+    "expected": null
+  },
+  {
+    "sku": "409920",
+    "group": "ON",
+    "name": "Tito's Handmade Vodka Df",
+    "barcode": "619947000013",
+    "brand": "Tito'S",
+    "abv": 40.0,
+    "size": 1000,
+    "expected": "11710"
+  },
+  {
+    "sku": "32148",
+    "group": "ON",
+    "name": "Gold Bar Whiskey",
+    "barcode": "816136024380",
+    "brand": "Gold Bar",
+    "abv": 40.0,
+    "size": 1000,
+    "expected": null
+  },
+  {
+    "sku": "386227",
+    "group": "ON",
+    "name": "Woodford Reserve Df",
+    "barcode": "081128001483",
+    "brand": "Woodford Reserve",
+    "abv": 45.2,
+    "size": 1000,
+    "expected": null
+  }
+]
