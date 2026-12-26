@@ -2,6 +2,10 @@
 
 Source milestone `7545761`. The modern preview design is accepted. This branch prioritizes the collection and preserves tasting fields. Production remains unchanged.
 
+## Pages candidate ready for security comparison · 26 December 2026
+
+Avery confirmed the physical iPhone pass and approved the interface and functionality. [Release and rollback record](PAGES-RELEASE.md) supersedes the remaining staging checklist below. [Both CI jobs passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/51961383733) on `92ab6e8`. The [static candidate](https://github.com/thecovertsocial/thecovertsocial.github.io/tree/covert-social-pages-rc) is `7d34feb`, based directly on the live 1.3 commit. The [recovery tag](https://github.com/thecovertsocial/thecovertsocial.github.io/tree/v1.3-recovery) and reverse commit were verified. The candidate has not been published to Pages. Final checks are current production Firebase metadata and active rules, then explicit deployment approval. No production accounts, inventory, billing, settings, rules or hosting have changed.
+
 ## Hosted staging is live · 25 December 2026
 
 **[Open Covert Social staging](https://covert-dev-gift.web.app/)** in Safari. The website is publicly reachable and uses a separate account system. Use a new test account, a unique test password and synthetic inventory only. Keep real account credentials, backups, photos and customer information out of staging. Do not send anyone an invitation or guest link containing real information.
