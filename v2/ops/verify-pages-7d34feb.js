@@ -6,6 +6,10 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 
 const host = "https://thecovertsocial.github.io/";
+let phase = "candidate checkout";
+process.on("uncaughtExceptionMonitor", () => {
+  console.log("::error::Verification stopped at " + phase);
+});
 function git(...args) {
   return execFileSync("git", ["-C", "candidate", ...args], {
     encoding: "utf8",
@@ -27,6 +31,7 @@ const paths = [
   ...files.filter((file) => ![".nojekyll", "README.md"].includes(file)),
 ];
 for (const path of paths) {
+  phase = "static asset /" + path;
   const result = await fetch(host + path, {
     redirect: "error",
     headers: { "Accept-Encoding": "identity", "Cache-Control": "no-cache" },
@@ -40,14 +45,17 @@ for (const path of paths) {
   );
 }
 console.log(
-  "PASS HTTPS root and all 34 runtime files match 7d34feb including guest.html, catalog, legacy modules, icons, both manifests and service worker",
+  "::notice::PASS HTTPS root and all 34 runtime files match 7d34feb including guest.html, catalog, legacy modules, icons, both manifests and service worker",
 );
 
+phase = "browser startup";
 const browser = await chromium.launch({
   executablePath: "/usr/bin/google-chrome",
 });
 try {
   for (const mobile of [false, true]) {
+    const device = mobile ? "phone" : "desktop";
+    phase = device + " sign-in";
     const context = await browser.newContext({
       viewport: mobile
         ? { width: 375, height: 812 }
@@ -83,6 +91,7 @@ try {
           document.documentElement.scrollWidth <= innerWidth + 1,
       ),
     );
+    phase = device + " worker activation";
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     assert(
       await page.evaluate(async () => {
@@ -98,22 +107,36 @@ try {
     assert.equal(blocked, 0);
     assert.equal(errors, 0);
     console.log(
-      "PASS",
+      "::notice::PASS",
       mobile ? "mobile" : "desktop",
       "sign-in rendered securely, correct worker active, no page or console errors",
     );
+    phase = device + " offline lock";
     await context.setOffline(true);
     const offline = await page.reload();
     assert(offline.fromServiceWorker());
-    await page.locator("#login").waitFor();
+    await page
+      .getByRole("heading", { name: "Connect to open your vault" })
+      .waitFor();
+    assert.equal(await page.locator("article, form").count(), 0);
+    assert.equal(await page.evaluate(() => navigator.onLine), false);
+    phase = device + " online recovery";
     await context.setOffline(false);
+    await page.waitForFunction(() => navigator.onLine);
+    await page.locator("[data-act=retry]").click();
+    await page.locator("#login").waitFor();
+    assert.equal(blocked, 0);
+    assert.equal(errors, 0);
+    phase = device + " guest lock";
     await page.goto(host + "guest.html");
     await page.getByRole("heading", { name: "Showcase unavailable" }).waitFor();
     assert.equal(await page.locator("article, form").count(), 0);
     assert.equal(blocked, 0);
     assert.equal(errors, 0);
     console.log(
-      "PASS offline shell and guest route without a key, zero off-site or write requests",
+      "::notice::PASS " +
+        device +
+        " offline lock, online recovery and guest route without a key, zero off-site or write requests",
     );
     await context.close();
   }
