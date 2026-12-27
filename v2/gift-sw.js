@@ -4,16 +4,21 @@ const prefix = "covert-gift:" + self.registration.scope + ":",
   cacheName = prefix + revision;
 const url = (s) => new URL(s, self.registration.scope).href;
 const allowed = new Set(files.map(url));
+const optional = new Set(
+  ["vision-det.bin", "vision-rec.bin", "vision-runtime.wasm"].map(url),
+);
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(cacheName)
       .then((c) =>
         c.addAll(
-          files.map(
-            (f) =>
-              new Request(url(f), { cache: "reload", credentials: "omit" }),
-          ),
+          files
+            .filter((f) => !optional.has(url(f)))
+            .map(
+              (f) =>
+                new Request(url(f), { cache: "reload", credentials: "omit" }),
+            ),
         ),
       ),
   );
@@ -39,6 +44,29 @@ self.addEventListener("fetch", (event) => {
     !allowed.has(req.url)
   )
     return;
+  if (optional.has(req.url)) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(cacheName);
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        const response = await fetch(req);
+        if (
+          response.status === 200 &&
+          !response.redirected &&
+          response.type === "basic"
+        ) {
+          try {
+            await cache.put(req, response.clone());
+          } catch {
+            /* Cache can be full on a phone. */
+          }
+        }
+        return response;
+      })(),
+    );
+    return;
+  }
   event.respondWith(
     caches
       .open(cacheName)

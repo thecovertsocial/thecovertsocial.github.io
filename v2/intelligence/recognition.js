@@ -1,3 +1,4 @@
+import { oneOff, photoNames, reviewBrands } from "./brand-review.js";
 // Catalog retrieval runs in a dedicated device worker. OCR and incomplete
 // labels can propose a result but cannot approve it.
 import { createMatcher, candidate } from "./matcher.js";
@@ -92,6 +93,7 @@ function fragments(row, text, query) {
       const i = available.findIndex(
         (t) =>
           t === w ||
+          (t.length >= 4 && oneOff(t, w)) ||
           (t.length >= 6 && w.startsWith(t)) ||
           (t.length <= w.length + 2 && t.endsWith(w)),
       );
@@ -104,6 +106,7 @@ function fragments(row, text, query) {
 }
 export function createRecognizer(rows) {
   const baseline = createMatcher(rows);
+  const detect = photoNames(rows);
   const index = new Map();
   const entries = rows.map((r) => {
     const brand = words(r.brand),
@@ -193,6 +196,9 @@ export function createRecognizer(rows) {
     const ranked = [];
     let needsYear = false;
     const explicitYear = row.year || raw.match(/\b(?:19|20)\d\d\b/)?.[0];
+    const colour =
+      photo &&
+      key(raw).match(/\b(red|blue|black|green|gold|white) label\b/)?.[1];
     const varieties = [
       "bourbon",
       "scotch",
@@ -211,6 +217,7 @@ export function createRecognizer(rows) {
     ];
     for (const { r, keys, identity, brand, details } of ids) {
       if (r.conflict || mismatched(r, q)) continue;
+      if (colour && !identity.has(colour)) continue;
       const anchors = keys.filter((w) => have.has(w));
       const hits = brand.filter((w) => have.has(w));
       // A common label word alone should never make a rare bottle appear.
@@ -314,8 +321,33 @@ export function createRecognizer(rows) {
     // dated release in the pinned index. Ask for label evidence instead.
     if (!ranked.length && needsYear)
       return { candidates: [], hints, needsYear };
-    if (photo && !ranked.length)
-      return { candidates: fragments(q, raw, query), hints };
+    if (photo) {
+      const candidates = ranked.length
+        ? ranked.slice(0, 3).map((x) => x.c)
+        : fragments(q, raw, query);
+      if (
+        typed ||
+        row.barcode ||
+        row.brand ||
+        row.year ||
+        row.edition ||
+        row.category ||
+        row.distillery ||
+        row.proof ||
+        row.abv ||
+        row.age ||
+        row.size
+      )
+        return { candidates, hints };
+      const explicit = reference.find(
+        (r) => colour && key(r.name) === key(raw) && !mismatched(r, q),
+      );
+      if (explicit) return { candidates: [family(explicit)], hints };
+      const found = detect(raw);
+      const choices = reviewBrands(found, candidates);
+      const multiple = found.length > 1 && choices !== candidates;
+      return { candidates: choices, hints: multiple ? {} : hints, multiple };
+    }
     const best = ranked[0]?.c;
     // A fully spelled, unique standard expression can identify the product.
     // Numeric and release-specific fields still need independent evidence.

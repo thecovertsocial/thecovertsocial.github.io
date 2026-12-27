@@ -1,3 +1,4 @@
+import { readBottle } from "./vision-reader.js";
 import { attachCatalog } from "./gift-editor.js";
 import { intelligenceUI, attribution } from "./intelligence/ui.js";
 import { bottleArt } from "./illustration.js";
@@ -933,7 +934,7 @@ async function identify(code, external = false) {
     );
   }
 }
-async function readLabel() {
+async function readLabel(standard = false) {
   const form = $("#editor"),
     photo = draft.photo;
   const zone = $("#matches");
@@ -941,7 +942,9 @@ async function readLabel() {
   const current = ++scanRequest;
   zone.innerHTML = '<p role="status">Reading label on this device…</p>';
   try {
-    const text = await recognize(photo);
+    const text = __GIFT_MODE__
+      ? await readBottle(photo, standard)
+      : await recognize(photo);
     if (!form.isConnected || draft.photo !== photo || current !== scanRequest)
       return;
     const hints = labelHints(text);
@@ -962,7 +965,7 @@ async function readLabel() {
         Object.entries(hints)
           .map(([k, v]) => labels[k] + " " + v)
           .join(" · "),
-      )}</p><button type="button" id="rematch">Search corrected text</button></details>`;
+      )}</p><button type="button" id="rematch">Search corrected text</button><button type="button" id="retry-reader">Try standard reader</button></details>`;
       if (matches.length)
         zone.insertAdjacentHTML(
           "beforeend",
@@ -970,6 +973,7 @@ async function readLabel() {
             .map((m, i) => btn("pick:" + i, "Saved label · " + m.name, Plus))
             .join(""),
         );
+      $("#retry-reader").onclick = () => readLabel(true);
       $("#rematch").onclick = () => {
         const corrected = $("#label-text").value.trim();
         if (!corrected) return toast("Enter the brand and expression first.");

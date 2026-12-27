@@ -154,7 +154,7 @@ export function attachCatalog(form, fresh, prices) {
       { candidates: [candidate], selected: candidate.id },
       [...touched],
     );
-    if (fromPhoto) {
+    if (fromPhoto && !candidate.brandOnly) {
       set("name", candidate.label.replaceAll(" · ", " ").slice(0, 180));
       for (const [k, v] of Object.entries(hints)) set(k, v);
     }
@@ -171,7 +171,9 @@ export function attachCatalog(form, fresh, prices) {
       candidate.secondary,
       certainty,
       patch.applied.filter((k) => !printed.includes(k)).join(", "),
-      fromPhoto && printed.length ? "Label photo · " + printed.join(", ") : "",
+      fromPhoto && !candidate.brandOnly && printed.length
+        ? "Label photo · " + printed.join(", ")
+        : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -202,6 +204,12 @@ export function attachCatalog(form, fresh, prices) {
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       box.append(a);
+    }
+    if (candidate.brandOnly) {
+      generated.delete("brand");
+      generated.delete("source");
+      note("Brand selected. Enter the exact bottle name to continue.");
+      input("name").focus();
     }
     photoOffer();
     prices();
@@ -236,6 +244,10 @@ export function attachCatalog(form, fresh, prices) {
           ? "Move closer so the name fills the frame. Avoid glare or correct the text below."
           : "",
     );
+    if (data.multiple)
+      note(
+        "More than one possible brand. Crop to one label or confirm just the brand.",
+      );
     if (data.needsYear) {
       note(
         "This label has dated releases. Check the year on your bottle before choosing an edition.",
@@ -254,7 +266,9 @@ export function attachCatalog(form, fresh, prices) {
         apply(c, hints, fromPhoto);
         renderPrices(form, listing, entry());
       });
-      if (c.family)
+      if (c.brandOnly)
+        b.append(element("small", "Use brand only · verify spelling"));
+      else if (c.family)
         b.append(element("small", "Partial text · check the full name"));
       b.append(
         element(

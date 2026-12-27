@@ -160,3 +160,27 @@ const narrowed = lookup({ ...annual, year: "2019" }).candidates;
 assert.equal(narrowed.length, 1);
 assert.equal(narrowed[0].fields.edition, "2019 Release");
 assert(!narrowed[0].strong);
+for (const [text, brand] of [
+  ["JIMBEAM", "Jim Beam"],
+  ["CownRoyal", "Crown Royal"],
+  ["GENTLEMAN IACK", "Jack Daniel's"],
+  ["WILD IURKEY 101", "Wild Turkey"],
+  ["JOHNNIE WALKER BLACK LABEL", "Johnnie Walker"],
+]) {
+  const found = lookup({ name: "" }, text).candidates;
+  assert(
+    found.some((c) => c.fields.brand === brand),
+    text,
+  );
+  assert(
+    found.every((c) => !c.strong && !c.fields.barcode && !c.fields.proof),
+    text,
+  );
+}
+const competing = lookup({ name: "" }, "MACALLAN 12 JAMESO 40% ABV");
+assert(competing.multiple && competing.candidates.length === 2);
+assert.deepEqual(competing.hints, {});
+for (const c of competing.candidates)
+  assert.deepEqual(Object.keys(c.fields), ["brand"]);
+assert(!lookup({ name: "", brand: "Sazerac" }, "CownRoyal").candidates.length);
+assert(!lookup({ name: "" }, "JIMBEAM").candidates[0].fields.size);

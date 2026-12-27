@@ -137,8 +137,31 @@ for (const [out, source] of Object.entries({
 }))
   copy("node_modules/" + source, out);
 write("catalog.bin", verifyCatalog());
+// Large vision assets load on the first online label scan. The base
+// install retains its offline Tesseract path without a 22 MB download.
+const models = "node_modules/paddle-ocr-onnx-models/";
+copy(models + "models/en_PP-OCRv3_det_infer.onnx", "vision-det.bin");
+copy(models + "models/en_PP-OCRv4_rec.onnx", "vision-rec.bin");
+copy(
+  "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+  "vision-runtime.wasm",
+);
+write(
+  "vision-notices.txt",
+  [
+    "PaddleOCR via RapidOCR and paddle-ocr-onnx-models. English detection v3 and recognition v4. Unmodified ONNX weights. English character table from PaddlePaddle/PaddleOCR.",
+    readFileSync(models + "LICENSE", "utf8"),
+    "ONNX Runtime Web",
+    readFileSync(new URL("./docs/onnx-license.txt", import.meta.url), "utf8"),
+  ].join("\n"),
+);
+
 await build({
-  entryPoints: { app: "app.js", "gift-labels": "gift-labels.js" },
+  entryPoints: {
+    "bottle-vision": "bottle-vision.js",
+    app: "app.js",
+    "gift-labels": "gift-labels.js",
+  },
   bundle: true,
   outdir: root,
   format: "esm",
