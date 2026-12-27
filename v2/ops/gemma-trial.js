@@ -1,5 +1,6 @@
 // Node study only. Never import this in the public app.
 import { cloudflareStudy } from "./cloudflare-vision.js";
+import { labelStudyConfig } from "../intelligence/label-study.js";
 import { readFacts } from "../label-facts.js";
 import { gemmaModel as model } from "./cloudflare-preflight.js";
 const norm = (s) =>
@@ -73,7 +74,26 @@ export function trial({ account, token, request, check, recognize }) {
         !Array.isArray(parsed.evidence)
       )
         throw Error("Unusable response");
+      // Only aggregate diagnostics from untrusted output, never values or arbitrary keys.
+      const keys = labelStudyConfig.responseSchema.toJSON().required;
+      const values = keys
+        .filter((k) => k !== "ambiguous" && k !== "evidence")
+        .map((k) => parsed[k])
+        .filter((v) => v !== null);
+      const words = (s) => " " + s.toLowerCase().replace(/\s+/g, " ") + " ";
       raw = {
+        checks: {
+          schemaKeys:
+            Object.keys(parsed).length === keys.length &&
+            keys.every((k) => Object.hasOwn(parsed, k)),
+          separateEvidence: values.every(
+            (v) => typeof v === "string" && parsed.evidence.includes(v),
+          ),
+          transcript: values.every(
+            (v) =>
+              typeof v === "string" && words(current.text).includes(words(v)),
+          ),
+        },
         fields: scoreFields(parsed, current.expected),
         ambiguous: parsed.ambiguous.length > 0,
         ms: Math.round(performance.now() - started),

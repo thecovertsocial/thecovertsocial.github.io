@@ -12,9 +12,10 @@ import { createRecognizer } from "../intelligence/recognition.js";
 import { trial, localScore } from "./gemma-trial.js";
 import { preflight } from "./cloudflare-preflight.js";
 const [dir, mode] = process.argv.slice(2);
+const syntheticOnly = dir === "--synthetic";
 const live = mode === "--live";
-if (!dir || (mode && !live))
-  throw Error("Expected photo directory and optional --live");
+if (!dir || (mode && !live) || process.argv.length > 4)
+  throw Error("Expected --synthetic or photo directory and optional --live");
 const account = process.env.CLOUDFLARE_ACCOUNT_ID,
   token = process.env.CLOUDFLARE_API_TOKEN;
 delete process.env.CLOUDFLARE_API_TOKEN;
@@ -104,7 +105,7 @@ try {
       r.request().url().startsWith(origin) ? r.continue() : r.abort(),
     );
   await page.goto(origin);
-  for (const item of cases) {
+  for (const item of syntheticOnly ? cases.slice(0, 1) : cases) {
     let src;
     if (item.code) {
       const bytes = readFileSync(join(dir, item.code + ".jpg"));
@@ -160,12 +161,14 @@ try {
 if (live) {
   const ui = createInterface({ input: process.stdin, output: process.stdout });
   try {
+    let baseline;
     const compare = trial({
       account,
       token,
       request: fetch,
       recognize,
       check: async (item) => {
+        if (baseline) return baseline;
         const answer = await ui.question(
           item.id +
             " — verify Workers Free, no paid route, 10000 limit, terms and permission for this crop. Enter FREE <used Neurons> <UTC ISO timestamp ending Z> or stop: ",
@@ -175,13 +178,14 @@ if (live) {
             answer,
           );
         if (!match) throw Error("Stopped");
-        return {
+        baseline = {
           plan: "Workers Free",
           paidRoute: false,
           dailyLimit: 10000,
           used: Number(match[1]),
           checkedAt: Date.parse(match[2]),
         };
+        return baseline;
       },
     });
     for (const item of prepared) {
@@ -201,7 +205,8 @@ if (live) {
       if (
         item.id === "smoke" &&
         (result.raw.ambiguous ||
-          Object.values(result.raw.fields).some((v) => v !== "hit"))
+          Object.values(result.raw.fields).some((v) => v !== "hit") ||
+          Object.values(result.corroborated).some((v) => v !== "hit"))
       )
         throw Error("Synthetic check failed");
     }

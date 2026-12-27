@@ -70,6 +70,16 @@ export function reviewLabel(response, transcript, recognize) {
   )
     return fallback;
   const local = " " + norm(transcript.slice(0, 600)) + " ";
+  // A label line may quote brand and expression together. Require the
+  // complete adjacent phrase in both sources, never a partial name.
+  const nameLine =
+    clean(doc.brand) &&
+    clean(doc.expression) &&
+    doc.brand + " " + doc.expression;
+  const quotedName =
+    nameLine &&
+    doc.evidence.includes(nameLine) &&
+    local.includes(" " + norm(nameLine) + " ");
   const observations = {};
   const facts = readFacts(local);
   if (facts.ambiguous) return fallback;
@@ -79,7 +89,8 @@ export function reviewLabel(response, transcript, recognize) {
     if (
       !clean(v) ||
       doc.ambiguous.includes(k) ||
-      !doc.evidence.includes(v) ||
+      (!doc.evidence.includes(v) &&
+        !(quotedName && (k === "brand" || k === "expression"))) ||
       !local.includes(" " + norm(v) + " ")
     )
       return fallback;

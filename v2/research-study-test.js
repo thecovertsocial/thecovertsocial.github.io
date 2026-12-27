@@ -28,6 +28,42 @@ await checkCloudflare(recognize, trial);
 const review = (extra = {}, ocr = text) =>
   reviewLabel(JSON.stringify({ ...trial, ...extra }), ocr, recognize);
 assert(review().candidates.length);
+const synthetic = {
+  brand: "Example",
+  expression: "Reserve",
+  proof: "100 proof",
+  age: "8 years",
+  batch: "Batch A124",
+  releaseYear: "Release 2024",
+  size: null,
+  abv: null,
+  evidence: [
+    "Example Reserve",
+    "100 proof",
+    "8 years",
+    "Batch A124",
+    "Release 2024",
+  ],
+};
+const printed = synthetic.evidence.join("\n");
+assert.equal(Object.keys(review(synthetic, printed).observations).length, 6);
+for (const invalid of [
+  { ...synthetic, expression: "Select" },
+  {
+    ...synthetic,
+    evidence: ["Example Reserve Select", ...synthetic.evidence.slice(1)],
+  },
+  { ...synthetic, ambiguous: ["expression"] },
+  { ...synthetic, proof: "90 proof" },
+])
+  assert.deepEqual(review(invalid, printed).observations, {});
+assert.deepEqual(
+  review(
+    synthetic,
+    printed.replace("Example Reserve", "Example Select Reserve"),
+  ).observations,
+  {},
+);
 assert.equal(review().observations.proof, "90 proof");
 assert(!("fields" in review().candidates[0]));
 for (const bad of [

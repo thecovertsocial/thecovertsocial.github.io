@@ -1,8 +1,8 @@
 # Covert Social development handoff
 
-## 2.1 · 27 December 2026 · Synthetic Gemma attempt
+## 2.1 · 27 December 2026 · Synthetic study closed
 
-Account analytics confirmed one successful synthetic Gemma inference consuming about 7.21 Neurons. The study stopped without a usable score. Two attempts remain including the required second synthetic check. No retry or external real image processing. [Trial notes](GEMMA-TRIAL.md) supersede earlier connectivity entries. Obtain fresh post-attempt usage before the next trial. Offline tests passed for sanitized failure reporting, rejection of active tools, acceptance of empty tool lists, quota gates and local recognition.
+All three attempts used on generated pixels only. [Trial record](GEMMA-TRIAL.md) supersedes older quota notes. One same-day Free baseline replaces repeated five-minute checks. The second attempt read 6/6 raw fields in 2.375 s but local review withheld them. The third response failed the exact model ID check. Offline tests cover strict combined-name evidence, model diagnostics, UTC boundaries and the request cap. Production recognition remains unchanged. Future work should confirm the response model identifier using provider documentation and validate corroboration before any photograph study.
 
 ## 2.1 · 27 December 2026 · Cloudflare connectivity restored
 

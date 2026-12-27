@@ -158,7 +158,7 @@ export async function checkCloudflare(recognize, trial) {
     { used: 9901 },
     { used: undefined },
     { used: -1 },
-    { checkedAt: Date.now() - 300001 },
+    { checkedAt: Date.now() - 86400000 },
     { checkedAt: Date.now() + 60000 },
   ]) {
     const refused = cloudflareStudy({
@@ -224,7 +224,10 @@ export async function checkCloudflare(recognize, trial) {
   assert.deepEqual(await study.read(input), blocked);
   assert.equal(calls.length, 3);
   let sent = 0;
-  const snapshot = quota();
+  const snapshot = {
+    ...quota(),
+    checkedAt: Math.floor(Date.now() / 86400000) * 86400000,
+  };
   const reused = cloudflareStudy({
     ...fixture,
     readQuota: () => snapshot,
@@ -234,8 +237,10 @@ export async function checkCloudflare(recognize, trial) {
     },
   });
   assert((await reused.read(input)).candidates.length);
+  assert((await reused.read(input)).candidates.length);
+  assert((await reused.read(input)).candidates.length);
   assert.deepEqual(await reused.read(input), blocked);
-  assert.equal(sent, 1);
+  assert.equal(sent, 3);
 
   for (const failure of [
     ...[5016, 5035, 3036, 3040, 3007].map(
@@ -338,6 +343,11 @@ export async function checkCloudflare(recognize, trial) {
       "HTTP 403 response headers",
     ],
     [() => reply([choice], "private-marker"), "HTTP 200 model mismatch"],
+    [() => reply([choice], null), "HTTP 200 missing model"],
+    [
+      () => reply([choice], model.toUpperCase()),
+      "HTTP 200 model formatting mismatch",
+    ],
     [
       () => reply([{ ...choice, finish_reason: "length" }]),
       "HTTP 200 truncated completion",
@@ -357,6 +367,23 @@ export async function checkCloudflare(recognize, trial) {
     await assert.rejects(attempt(sample), /Study closed/);
   }
   const comparison = await compareTrial(options)(sample);
+  assert.deepEqual(comparison.raw.checks, {
+    schemaKeys: true,
+    separateEvidence: true,
+    transcript: true,
+  });
+  const combined = await compareTrial({
+    ...options,
+    request: () =>
+      messageReply({
+        content: JSON.stringify({
+          ...trial,
+          evidence: [trial.evidence.join(" ")],
+        }),
+      }),
+  })(sample);
+  assert.equal(combined.raw.checks.separateEvidence, false);
+  assert.equal(combined.corroborated.brand, "missing");
   assert.equal(comparison.raw.fields.proof, "hit");
   assert.equal(comparison.corroborated.brand, "hit");
   assert(!JSON.stringify(comparison).includes("Buffalo Trace"));

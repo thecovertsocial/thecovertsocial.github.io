@@ -4,15 +4,13 @@ import { labelExperiment } from "../intelligence/vision-experiment.js";
 import { labelStudyConfig } from "../intelligence/label-study.js";
 
 import { gemmaModel as model } from "./cloudflare-preflight.js";
-// A trusted operator supplies a fresh account snapshot for each attempt.
+// One UTC-day baseline covers the bounded study on confirmed Workers Free.
 // This is a stop condition, not a prediction of image token consumption.
-function admit(snapshot, account, previous, now) {
+function admit(snapshot, account, now) {
   const checked = snapshot?.checkedAt;
   if (
     !Number.isSafeInteger(checked) ||
-    checked <= previous ||
     checked > now ||
-    now - checked > 300000 ||
     Math.floor(checked / 86400000) !== Math.floor(now / 86400000) ||
     snapshot.account !== account ||
     snapshot.plan !== "Workers Free" ||
@@ -24,7 +22,6 @@ function admit(snapshot, account, previous, now) {
     snapshot.used > snapshot.dailyLimit - 100
   )
     throw Error("Free allocation unverified");
-  return checked;
 }
 const fields = labelStudyConfig.responseSchema
   .toJSON()
@@ -80,8 +77,17 @@ async function readReply(response, stage) {
   stage(http + " provider envelope");
   if (success !== true || !Array.isArray(errors) || errors.length)
     throw Error("Invalid envelope");
-  stage(http + " model mismatch");
-  if (result?.model !== model) throw Error("Invalid model");
+  if (result?.model !== model) {
+    const reported = result?.model;
+    const reason =
+      typeof reported !== "string" || !reported.trim()
+        ? "missing model"
+        : reported.trim().toLowerCase() === model
+          ? "model formatting mismatch"
+          : "model mismatch";
+    stage(http + " " + reason);
+    throw Error("Invalid model");
+  }
   stage(http + " completion shape");
   if (
     !Array.isArray(result.choices) ||
@@ -119,7 +125,6 @@ export function cloudflareStudy({
   find,
 }) {
   const controller = new AbortController();
-  let lastCheck = 0;
   const study = labelExperiment({
     recognize,
     find,
@@ -137,7 +142,7 @@ export function cloudflareStudy({
         instruction +
         " Return only one JSON object. Include " +
         fields.join(", ") +
-        " as strings or null, and evidence and ambiguous as arrays of strings. No additional keys.";
+        " as strings or null, and evidence and ambiguous as arrays of strings. No additional keys. Always include every key. Use JSON null for absent fields and [] for no ambiguity. In evidence repeat each non-null field value as a separate identical string, including brand and expression separately even when on one line. Do not combine values or add field names.";
       const body = JSON.stringify({
         messages: [
           {
@@ -160,12 +165,7 @@ export function cloudflareStudy({
         "/ai/run/" +
         model;
       stage("quota check");
-      lastCheck = admit(
-        await readQuota(account, controller.signal),
-        account,
-        lastCheck,
-        Date.now(),
-      );
+      admit(await readQuota(account, controller.signal), account, Date.now());
       const signal = AbortSignal.any([
         controller.signal,
         AbortSignal.timeout(12000),
@@ -182,7 +182,6 @@ export function cloudflareStudy({
         body,
       });
       const reply = await readReply(response, stage);
-      lastCheck = Date.now();
       signal.throwIfAborted();
       // Optional offline scorer never forwards provider text to the app.
       stage("label JSON");
