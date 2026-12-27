@@ -236,6 +236,19 @@ export function attachCatalog(form, fresh, prices) {
           ? "Move closer so the name fills the frame. Avoid glare or correct the text below."
           : "",
     );
+    if (data.needsYear) {
+      note(
+        "This label has dated releases. Check the year on your bottle before choosing an edition.",
+      );
+      box.append(
+        button("Enter release year", () => {
+          const year = input("year");
+          year.closest("details").open = true;
+          year.focus();
+          year.scrollIntoView({ block: "center" });
+        }),
+      );
+    }
     for (const c of candidates) {
       const b = button(c.label, () => {
         apply(c, hints, fromPhoto);

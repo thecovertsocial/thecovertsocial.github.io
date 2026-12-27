@@ -152,3 +152,11 @@ assert(
   ),
 );
 assert(!lookup({ name: "" }, "ow xx 5").candidates.length);
+
+const annual = { name: "Eagle Rare 17 Year" };
+assert(lookup(annual).needsYear);
+assert(!lookup(annual).candidates.length);
+const narrowed = lookup({ ...annual, year: "2019" }).candidates;
+assert.equal(narrowed.length, 1);
+assert.equal(narrowed[0].fields.edition, "2019 Release");
+assert(!narrowed[0].strong);

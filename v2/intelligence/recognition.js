@@ -191,6 +191,7 @@ export function createRecognizer(rows) {
     );
     for (const w of have) for (const e of index.get(w) || []) ids.add(e);
     const ranked = [];
+    let needsYear = false;
     const explicitYear = row.year || raw.match(/\b(?:19|20)\d\d\b/)?.[0];
     const varieties = [
       "bourbon",
@@ -288,8 +289,15 @@ export function createRecognizer(rows) {
         !explicitYear &&
         !row.edition &&
         !words(r.edition).every((w) => have.has(w))
-      )
+      ) {
+        if (
+          /\b(?:19|20)\d\d\b/.test(r.edition) &&
+          !missing.length &&
+          brand.filter(salient).every((w) => have.has(w))
+        )
+          needsYear = true;
         continue;
+      }
       if (r.age && !q.age && !have.has(r.age) && !details.size) continue;
       if (
         photo &&
@@ -302,6 +310,10 @@ export function createRecognizer(rows) {
       ranked.push({ score, c });
     }
     ranked.sort((a, b) => b.score - a.score);
+    // Never offer an arbitrary vintage, even when there is only one
+    // dated release in the pinned index. Ask for label evidence instead.
+    if (!ranked.length && needsYear)
+      return { candidates: [], hints, needsYear };
     if (photo && !ranked.length)
       return { candidates: fragments(q, raw, query), hints };
     const best = ranked[0]?.c;

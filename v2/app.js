@@ -1024,6 +1024,7 @@ function preview() {
 }
 function suggest(q, external) {
   scanRequest++;
+  const age = gift ? labelHints(q).age : null;
   const local = suggestions(
     [
       ...references.filter((row) => !row.shelf),
@@ -1032,6 +1033,9 @@ function suggest(q, external) {
       ...references.filter((row) => row.shelf),
     ],
     q,
+  ).filter(
+    (item) =>
+      !age || Number(item.age || labelHints(item.name).age) === Number(age),
   );
   matches = external ? [...local, external] : local;
   $("#matches").innerHTML = matches.length

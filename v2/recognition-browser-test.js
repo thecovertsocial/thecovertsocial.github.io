@@ -146,6 +146,22 @@ try {
   p.once("dialog", (d) => d.dismiss());
   await find.click();
   assert.equal(await val("barcode"), "");
+  await field("name").fill("Eagle Rare 17 Year");
+  await p.getByRole("button", { name: "Enter release year" }).click();
+  assert.equal(
+    await field("year").evaluate((e) => e === document.activeElement),
+    true,
+  );
+  assert.equal(await p.locator("#matches button").count(), 0);
+  await field("year").fill("2019");
+  const dated = p
+    .locator("#label-help button")
+    .filter({ hasText: "2019 Release" });
+  await dated.waitFor();
+  assert.equal(await val("edition"), "");
+  await dated.click();
+  assert.equal(await val("edition"), "2019 Release");
+  assert.equal(await val("year"), "2019");
   assert.deepEqual(problems, []);
   console.log(
     "PASS offline camera and upload OCR, explicit confirmation, preserved size and manual edits, synced reload, priced listing, photo consent",
