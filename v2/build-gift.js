@@ -17,9 +17,10 @@ import { verifyCatalog } from "./intelligence/research.js";
 const mode = process.argv.slice(2);
 if (
   mode.length > 1 ||
-  (mode.length && !["--pages", "--staging"].includes(mode[0]))
+  (mode.length && !["--pages", "--staging", "--lab"].includes(mode[0]))
 )
   throw Error("Select exactly one gift target.");
+const lab = mode[0] === "--lab";
 const staging = mode[0] === "--staging";
 const pages = mode[0] === "--pages";
 if (pages && process.env.GIFT_WEB_CONFIG !== undefined)
@@ -42,15 +43,22 @@ const config = pages
     ? webConfig()
     : null;
 const root = mkdtempSync(".gift-build-"),
-  target = pages ? "pages-dist" : staging ? "gift-staging" : "gift-dist";
-const name = pages ? "pages" : staging ? "staging" : "emulator";
-const project = config?.projectId || "demo-covert-gift";
+  target = lab
+    ? "lab-dist"
+    : pages
+      ? "pages-dist"
+      : staging
+        ? "gift-staging"
+        : "gift-dist";
+const name = lab ? "lab" : pages ? "pages" : staging ? "staging" : "emulator";
+const project = lab ? "scan-lab" : config?.projectId || "demo-covert-gift";
 const path = (f) => root + "/" + f;
 const write = (f, val) => writeFileSync(path(f), val);
 const copy = (source, file) => copyFileSync(source, path(file));
 if (staging) write("firebase-web.json", JSON.stringify(config));
-const backend =
-  staging || pages
+const backend = lab
+  ? ""
+  : staging || pages
     ? "https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com"
     : "http://127.0.0.1:8398 http://127.0.0.1:9298";
 // Restrict browser traffic even on a bare static server. Images are local,
@@ -170,6 +178,9 @@ await build({
   splitting: true,
   chunkNames: "module-[hash]",
   define: {
+    __LABEL_INDEX__: JSON.stringify(
+      JSON.parse(gunzipSync(verifyFeeds())).labels,
+    ),
     __PRICE_INDEX__: JSON.stringify(
       JSON.parse(gunzipSync(verifyFeeds())).prices,
     ),

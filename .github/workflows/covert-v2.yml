@@ -27,6 +27,14 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run build
       - run: node --import ./test-diagnostics.js recognition-test.js
+      - run: node --import ./test-diagnostics.js market-test.js
+      - name: Check private scanner without Firebase
+        run: |
+          npm run build:lab
+          node serve-lab.js &
+          web=$!
+          trap 'kill "$web"' EXIT
+          node --import ./test-diagnostics.js lab-test.js
       - run: node --import ./test-diagnostics.js test.js
       - run: node --import ./test-diagnostics.js sync-test.js
         if: ${{ !cancelled() }}

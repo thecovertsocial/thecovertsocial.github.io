@@ -1,3 +1,4 @@
+import { relatedLabels } from "./intelligence/related.js";
 // Public, pinned reference data only. No inventory or account access.
 import { createRecognizer } from "./intelligence/recognition.js";
 import { indexPrices } from "./intelligence/listings.js";
@@ -26,7 +27,15 @@ const ready = initialize();
 self.onmessage = async ({ data: { ticket, row, text } }) => {
   try {
     const lookup = await ready;
-    self.postMessage({ ticket, ...lookup(row, text), listing: price(row) });
+    const result = lookup(row, text);
+    if (
+      !text &&
+      !result.candidates.length &&
+      !result.needsYear &&
+      !result.conflict
+    )
+      result.related = relatedLabels(__LABEL_INDEX__, row);
+    self.postMessage({ ticket, ...result, listing: price(row) });
   } catch {
     self.postMessage({ ticket, unavailable: true });
   }

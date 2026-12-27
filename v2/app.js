@@ -1,3 +1,5 @@
+import { mountMarket } from "./gift-market.js";
+import { createRefresh, compatiblePhoto } from "./intelligence/refresh.js";
 import { readBottle } from "./vision-reader.js";
 import { attachCatalog } from "./gift-editor.js";
 import { intelligenceUI, attribution } from "./intelligence/ui.js";
@@ -81,6 +83,12 @@ const money = (n) =>
   });
 const brand = `<div class="brand"><span>${icon(Wine)}</span>Covert Social</div>`;
 const gift = !!__GIFT_MODE__;
+const lab = __GIFT_MODE__ === "lab";
+const research = createRefresh({
+  lookup,
+  history: (code) => openPrices.history(code),
+});
+
 let legacyNotice = false;
 const namespace = gift
   ? __GIFT_PROJECT__
@@ -139,20 +147,23 @@ function show(title, html) {
 }
 async function api(path, body = {}) {
   if (__FIREBASE__) {
-    const adapter = __GIFT_MODE__
-      ? await import("./firebase-gift.js").catch(() => {
-          throw Object.assign(
-            Error(
-              __GIFT_MODE__ === "pages"
-                ? "Vault unavailable."
-                : "Staging setup unavailable.",
-            ),
-            {
-              status: 503,
-            },
-          );
-        })
-      : await import("./firebase-demo.js");
+    const adapter =
+      __GIFT_MODE__ === "lab"
+        ? await import("./scan-lab.js")
+        : __GIFT_MODE__
+          ? await import("./firebase-gift.js").catch(() => {
+              throw Object.assign(
+                Error(
+                  __GIFT_MODE__ === "pages"
+                    ? "Vault unavailable."
+                    : "Staging setup unavailable.",
+                ),
+                {
+                  status: 503,
+                },
+              );
+            })
+          : await import("./firebase-demo.js");
     return adapter.request(path, {
       ...body,
       actor: state.me,
@@ -561,7 +572,7 @@ function render() {
   const navHTML = guest
     ? ""
     : `<nav>${nav.map(([p, i]) => btn(p, p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
-  app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
+  app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (lab ? "2.1 preview · test data · reload to reset" : (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only") + "</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
  ${review || state.pending || offline ? `<div role="status" class="syncState">${offline ? "Offline · " : ""}${review ? "Changes need review" : state.pending ? "Edits saved locally · awaiting sync" : trusted() ? "Editing on this device" : "Read only"} ${btn("refresh", review ? "Review" : "Sync now", RefreshCw)}</div>` : ""}
  ${!guest && !mine ? `<p>Managing ${esc(state.owner)}</p>` : ""}
  ${gift && !guest && !offline && legacyNotice ? (legacyNotice === "unknown" ? '<p role="alert">Unable to check Version 1.3 storage. Keep this device’s data and try again.</p>' : legacyNote("legacy")) : ""}
@@ -777,10 +788,12 @@ const input = (k) =>
     }[k] || 'min="0" step="any"',
   );
 const fields = (keys) => keys.split(" ").map(input).join("");
+let stagedPhoto;
 let scanRequest = 0,
   matches = [],
   references = [];
 function edit(x) {
+  stagedPhoto = null;
   draft = x || {
     id: crypto.randomUUID(),
     qty: 1,
@@ -790,7 +803,7 @@ function edit(x) {
     x && state.rows.some((r) => r.id === x.id) ? "Edit bottle" : "Add bottle",
     `<form id="editor">
  <div class="actions capture">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
- <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. Search by name or barcode offline. Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
+ <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. ${gift ? "The first online scan downloads a 22 MB reader. " : ""}Search by name or barcode offline. Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
  ${input("name")}${gift ? '<div id="label-help" class="label-help" aria-live="polite"></div>' : ""}${!gift && !x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
  <div class="pair">${fields("brand category status qty")}</div>
  <datalist id="types">${opts(types)}</datalist><datalist id="statuses">${opts([...statuses, ...state.rows.map((x) => x.status)])}</datalist>
@@ -813,6 +826,8 @@ function edit(x) {
       identify(e.detail, true).catch((err) => toast(err.message)),
     );
   }
+  form.addEventListener("input", () => verifyDraftPhoto(form));
+  form.addEventListener("gift:barcode", () => verifyDraftPhoto(form));
   let capture = 0;
   form.elements.barcode.oninput = (e) => {
     suggest(e.target.value);
@@ -878,6 +893,18 @@ async function barcodeReader() {
   const { BrowserMultiFormatReader } = await import("@zxing/browser");
   return new BrowserMultiFormatReader();
 }
+function verifyDraftPhoto(form) {
+  if (!stagedPhoto) return;
+  if (draft.photo !== stagedPhoto.photo) {
+    stagedPhoto = null;
+    return;
+  }
+  if (compatiblePhoto(Object.fromEntries(new FormData(form)), stagedPhoto))
+    return;
+  draft = { ...draft, photo: "", photoCredit: "" };
+  stagedPhoto = null;
+  preview();
+}
 async function identify(code, external = false) {
   const form = $("#editor");
   if (!form) return;
@@ -917,6 +944,21 @@ async function identify(code, external = false) {
     if (size && result.size && Number(size) !== Number(result.size))
       throw Error("Check the bottle size. It differs from the online listing.");
     suggest(code, result);
+    if (
+      gift &&
+      !draft.photo &&
+      form.dataset.photoRemoved !== "yes" &&
+      result.reviewedImage &&
+      compatiblePhoto(Object.fromEntries(new FormData(form)), result)
+    ) {
+      stagedPhoto = result;
+      draft = { ...draft, photo: result.photo, photoCredit: result.source };
+      preview();
+      $("#preview").insertAdjacentHTML(
+        "beforeend",
+        "<p>Catalog photo added to draft. Check the bottle before saving.</p>",
+      );
+    }
   } catch (e) {
     if (!current()) return;
     suggest(code);
@@ -1202,15 +1244,39 @@ function view(i) {
   const x = state.rows[i];
   show(
     x.name,
-    `${guest ? "" : `<div class="actions">${btn("edit:" + i, "Edit", null, "primary")}${btn("increase:" + i, inStock(x) ? "+1" : x.status === "Wishlist" ? "Acquire" : "Restock")}${inStock(x) ? btn("decrease:" + i, "−1") : ""}${btn("toggle:" + i, comp.includes(x.id) ? "Unpin" : "Compare")}</div>`}${canResearch() ? ci.link(i) : ""}${detail(x)}${guest ? "" : btn("delete:" + i, "Delete bottle", X, "danger")}`,
+    `${guest ? "" : `<div class="actions">${btn("edit:" + i, "Edit", null, "primary")}${btn("increase:" + i, inStock(x) ? "+1" : x.status === "Wishlist" ? "Acquire" : "Restock")}${inStock(x) ? btn("decrease:" + i, "−1") : ""}${btn("toggle:" + i, comp.includes(x.id) ? "Unpin" : "Compare")}</div>`}${canResearch() ? ci.link(i) : ""}${detail(x)}${gift && !guest ? '<section id="market"></section>' : ""}${guest ? "" : btn("delete:" + i, "Delete bottle", X, "danger")}`,
   );
+  if (__GIFT_MODE__ && !guest) {
+    const root = $("#market");
+    const info = research.read(state.me, x);
+    mountMarket(root, x, info);
+    if (__GIFT_MODE__ === "lab" && x.id === "practice")
+      import("./scan-lab.js").then(({ examples }) => {
+        if (root?.isConnected) {
+          root.replaceChildren();
+          mountMarket(root, x, info, examples(x));
+        }
+      });
+    if (!x.photo && compatiblePhoto(x, info?.item)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Review catalog photo";
+      b.onclick = () => {
+        edit(x);
+        suggest(x.barcode, info.item);
+      };
+      root.before(b);
+    }
+  }
 }
 function settings() {
+  if (lab)
+    return `<h1>Test this build</h1><section><h2>Camera & prices</h2><p>Choose Add bottle, then Camera or Photo library. On the first online scan, the label reader downloads about 22 MB. Photographs stay in this tab. Use test bottles only.</p><p>Open Sample Reserve to compare fictional prices. Open a saved bottle to compare dated retail references when available. Refreshing clears this test collection. Account, sharing and sync tests run separately in the emulators.</p>${select("mode", "Appearance", themes, prefs.mode)}</section>`;
   const mine = state.owner === state.me;
   return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
  ${btn("values", prefs.hideValue ? "Show card values" : "Hide card values")}</section>
  ${gift ? '<section class="install"><h2>Keep Covert Social close</h2><p>On iPhone, open this site in Safari, tap Share, then Add to Home Screen. Choose Open as Web App if offered.</p><p>Enable offline access below only on a private device. Keep a backup before clearing browser data.</p></section>' : ""}
- <section><h2>Local catalog</h2>${gift ? "<p>Name and photo matching checks 12,473 spirits on this device. Confirm the label, size and release. Prices are dated references.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
+ <section><h2>Local catalog</h2>${gift ? "<p>Name and photo matching checks 12,473 spirits on this device. Confirm the label, size and release. Prices are dated references.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${gift && mine ? `<h3>Automatic checks</h3><p>While this tab is active, check up to 16 exact bottle barcodes with Open Prices and Open Food Facts for recent retail observations and missing photos. Results appear for review and expire after 15 minutes. Nothing is saved automatically.</p>${btn("checkCatalogTab", research.active(state.me) ? "Stop background checks" : "Enable checks in this tab")}` : ""}${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
  ${gift ? `<section><h2>Device diagnostics</h2><p>Errors in this tab only. Nothing is sent or saved.</p><p>Label reader ${counts.ocr} · Catalog ${counts.catalog} · Images ${counts.image} · Interface ${counts.ui}</p></section>` : ""}
  <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel contains bottle fields only.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
  ${mine ? `<p>Edit offline on this private device. Your unencrypted copy syncs on reconnect. Sync before signing out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
@@ -1266,6 +1332,7 @@ async function formSubmit(id, v) {
     if (location.hash.startsWith("#invite=")) invitePrompt();
   } else if (id === "editor") {
     const { kind, amount, origin, when, ...values } = v;
+    verifyDraftPhoto($("#editor"));
     const x = {
       ...draft,
       ...values,
@@ -1501,7 +1568,23 @@ async function act(key) {
     if (synced === undefined) toast("Up to date");
     return;
   }
+  if (
+    a === "checkCatalogTab" &&
+    gift &&
+    !guest &&
+    state.me &&
+    state.me === state.owner
+  ) {
+    if (research.active(state.me)) research.stop();
+    else {
+      research.start(state.me);
+      setTimeout(checkUpdates, 50);
+    }
+    render();
+    return;
+  }
   if (a === "logout") {
+    research.stop();
     if ((await get(shelfKey(state.me)))?.pending)
       throw Error("Sync edits in your personal vault before signing out.");
     await api("logout");
@@ -1605,6 +1688,8 @@ async function act(key) {
     return;
   }
   if (a === "removePhoto") {
+    stagedPhoto = null;
+    $("#editor").dataset.photoRemoved = "yes";
     $("#editor").dispatchEvent(new Event("gift:photo"));
     $("#matches").replaceChildren();
     draft = {
@@ -1649,6 +1734,7 @@ async function act(key) {
     if (!item?.photo || !sameCode(el.elements.barcode.value, item.barcode))
       return;
     if (draft.photo && !confirm("Replace the current photo?")) return;
+    stagedPhoto = null;
     draft = {
       ...draft,
       photoCredit: item.source?.startsWith("Open Food Facts · ODbL")
@@ -1716,6 +1802,7 @@ async function act(key) {
       el.elements.source.value = keepSource + " · " + el.elements.source.value;
     showPrices(el);
     el.dispatchEvent(new Event("gift:picked"));
+    verifyDraftPhoto(el);
     preview();
     $("#matches").innerHTML = "";
     return toast("Review suggested details before saving.");
@@ -1884,6 +1971,19 @@ document.onchange = (e) => {
     task(() => restore(t.files[0])).finally(() => (t.value = ""));
 };
 window.onhashchange = () => location.reload();
+function checkUpdates() {
+  if (
+    !guest &&
+    !offline &&
+    !busy &&
+    !review &&
+    !modal.open &&
+    !document.hidden &&
+    navigator.onLine
+  )
+    research.tick(state).catch(() => signal("catalog"));
+}
+if (__GIFT_MODE__ && !lab) setInterval(checkUpdates, 30000);
 let refreshing = false;
 async function refresh() {
   if (refreshing) return;

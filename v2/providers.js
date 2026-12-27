@@ -1,5 +1,6 @@
 // Public, opt-in reads. Only a validated product number leaves the browser.
 import { validCode, types, normalize } from "./catalog.js";
+import { reviewedImage } from "./reviewed-photo.js";
 import { reference } from "./reference.js";
 
 export function equivalentCodes(value) {
@@ -181,6 +182,7 @@ export async function lookup(code) {
     const photo = await productImage(data.product, code);
     if (photo) {
       item.photo = photo;
+      if (await reviewedImage(code, photo)) item.reviewedImage = true;
       item.source += " · photo © Open Food Facts contributors · CC BY-SA 3.0";
     }
     return remember(key, item);

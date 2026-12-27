@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { readdirSync, readFileSync } from "node:fs";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+});
+try {
+  const p = await browser.newPage({
+    viewport: { width: 375, height: 812 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.name));
+  p.setDefaultTimeout(16000);
+  await p.context().route("**/*", (r) => {
+    if (
+      new URL(r.request().url()).origin === "http://127.0.0.1:3000" &&
+      r.request().method() === "GET"
+    )
+      return r.continue();
+    errors.push("unexpected request");
+    return r.abort();
+  });
+  const act = (key) =>
+    p
+      .locator('[data-act="' + key + '"]')
+      .first()
+      .click();
+  const capture = async (name) => {
+    if (process.env.SHOTS) {
+      await p.waitForTimeout(350);
+      await p.screenshot({
+        path: process.env.SHOTS + "/" + name + ".png",
+        animations: "disabled",
+      });
+    }
+    assert(
+      await p.evaluate(() =>
+        [document.documentElement, document.querySelector("dialog[open]")]
+          .filter(Boolean)
+          .every((e) => e.scrollWidth <= e.clientWidth + 1),
+      ),
+    );
+  };
+  await p.goto("http://127.0.0.1:3000/");
+  await p.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await p.getByText("Sample Reserve", { exact: true }).first().waitFor();
+  await capture("lab");
+  await act("view:0");
+  const market = p.locator("#market");
+  await market.getByText(/Fictional prices/).waitFor();
+  assert.equal(await market.locator("article").count(), 4);
+  await market
+    .getByText("Price comparison")
+    .evaluate((e) => e.scrollIntoView({ block: "start" }));
+  await capture("market");
+  await act("close");
+  const assets = () =>
+    p.evaluate(
+      async () =>
+        (
+          await Promise.all(
+            ["vision-det.bin", "vision-rec.bin", "vision-runtime.wasm"].map(
+              (f) => caches.match(f),
+            ),
+          )
+        ).filter(Boolean).length,
+    );
+  assert.equal(await assets(), 0);
+  const fixture = {
+    name: "label.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      await p.evaluate(() => {
+        const c = document.createElement("canvas");
+        c.width = 880;
+        c.height = 440;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#faf2e8";
+        ctx.fillRect(0, 0, 880, 440);
+        ctx.fillStyle = "#201908";
+        ctx.font = "bold 68px serif";
+        ctx.textAlign = "center";
+        ctx.fillText("BUFFALO TRACE", 440, 200);
+        ctx.font = "42px sans-serif";
+        ctx.fillText("BOURBON", 440, 280);
+        return c.toDataURL().split(",")[1];
+      }),
+      "base64",
+    ),
+  };
+  for (const pass of ["online", "offline"]) {
+    await act("Add bottle");
+    await p
+      .locator(pass === "online" ? "#photo" : "#camera")
+      .setInputFiles(fixture);
+    const hit = p
+      .locator("#label-help button")
+      .filter({ hasText: "Buffalo Trace" })
+      .first();
+    await hit.waitFor();
+    assert.equal(await p.inputValue("#editor [name=brand]"), "");
+    assert.equal(await assets(), 3);
+    await hit.scrollIntoViewIfNeeded();
+    await capture("scan-" + pass);
+    await hit.click();
+    assert.equal(await p.inputValue("#editor [name=brand]"), "Buffalo Trace");
+    await act("close");
+    if (pass === "online") {
+      await p.context().setOffline(true);
+      await p.reload();
+      await p.locator("nav").waitFor();
+    }
+  }
+  await p.context().setOffline(false);
+  await act("Add bottle");
+  await p.fill("#editor [name=name]", "1792 Small Batch");
+  await p.waitForFunction(
+    () => document.querySelector("#editor [name=proof]").value === "93.7",
+  );
+  await p.getByText("Spirit & release", { exact: true }).click();
+  await p.fill("#editor [name=size]", "750");
+  await p.locator("#editor button[type=submit]").click();
+  await p.getByText("1792 Small Batch", { exact: true }).first().click();
+  await market.getByText("NC retail listing").waitFor();
+  await market.getByText("VA retail listing").waitFor();
+  await market.evaluate((e) => e.scrollIntoView({ block: "start" }));
+  await capture("retail");
+  const fileQuote = {
+    name: "1792 Small Batch",
+    brand: "1792",
+    size: 750,
+    proof: 93.7,
+    amount: 37.22,
+    low: 35,
+    high: 43,
+    samples: 3,
+    date: "2026-01-12",
+    currency: "USD",
+    type: "secondary",
+    source: "Test file",
+  };
+  await market.getByText("Compare other sources").click();
+  await market.locator("input[type=file]").setInputFiles({
+    name: "local.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        schema: "covert-quotes-1",
+        quotes: [fileQuote, { ...fileQuote, edition: "special", amount: 40 }],
+      }),
+    ),
+  });
+  await market.getByText("USD 37.22").waitFor();
+  assert.equal(await market.getByText("USD 40.00").count(), 0);
+  assert.equal(await market.getByText("Secondary estimate").count(), 1);
+  await act("close");
+  await p.getByText("1792 Small Batch", { exact: true }).first().click();
+  assert.equal(await market.getByText("USD 37.22").count(), 0);
+  await p.setViewportSize({ width: 1200, height: 800 });
+  await capture("desktop");
+  await p.reload();
+  await p.locator("nav").waitFor();
+  assert.equal(
+    await p.getByText("1792 Small Batch", { exact: true }).count(),
+    0,
+  );
+  assert.deepEqual(errors, []);
+  for (const name of readdirSync("lab-dist").filter((f) => f.endsWith(".js"))) {
+    assert(
+      !/identitytoolkit\.googleapis|securetoken\.googleapis|firestore\.googleapis|firebaseapp\.com/.test(
+        readFileSync("lab-dist/" + name, "utf8"),
+      ),
+    );
+  }
+  console.log(
+    "PASS ephemeral preview, isolated source cards, online and offline label confirmation, no profile or Firebase",
+  );
+} finally {
+  await browser.close();
+}

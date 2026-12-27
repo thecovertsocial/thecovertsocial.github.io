@@ -162,6 +162,80 @@ try {
   await dated.click();
   assert.equal(await val("edition"), "2019 Release");
   assert.equal(await val("year"), "2019");
+  await act("close");
+  await act("Add bottle");
+  const code = "080660001203";
+  await field("barcode").fill(code);
+  await wait("name", "1792 Small Batch");
+  await p.locator("#editor button[type=submit]").click();
+  await p.getByText("1792 Small Batch", { exact: true }).first().waitFor();
+  const seen = [];
+  for (const host of ["world.openfoodfacts.org", "prices.openfoodfacts.org"]) {
+    await p.context().route("https://" + host + "/**", (r) => {
+      const u = new URL(r.request().url());
+      seen.push(u);
+      return r.fulfill({
+        headers: { "Access-Control-Allow-Origin": "*" },
+        json: host.startsWith("prices")
+          ? {
+              items: [
+                {
+                  type: "PRODUCT",
+                  product_code: code,
+                  price_per: "UNIT",
+                  price_is_discounted: false,
+                  id: 123,
+                  currency: "USD",
+                  price: 24.11,
+                  date: "2026-01-12",
+                  proof: { type: "PRICE_TAG" },
+                },
+              ],
+            }
+          : {
+              status: 1,
+              product: {
+                code,
+                product_name: "1792 Small Batch",
+                brands: "1792",
+                quantity: "750 ml",
+              },
+            },
+      });
+    });
+  }
+  await act("Settings");
+  assert.equal(seen.length, 0);
+  await act("checkCatalogTab");
+  await p.getByRole("button", { name: "Stop background checks" }).waitFor();
+  await p
+    .waitForResponse(
+      (r) => r.url().startsWith("https://prices.openfoodfacts.org/"),
+      { timeout: 5000 },
+    )
+    .catch(() => {});
+  for (let i = 0; i < 20 && seen.length < 2; i++) await p.waitForTimeout(100);
+  assert.equal(seen.length, 2);
+  assert(
+    seen.every(
+      (u) =>
+        u.href.includes(code) &&
+        !u.href.includes("1792") &&
+        !u.href.includes("example.test"),
+    ),
+  );
+  await act("Collection");
+  await p.getByText("1792 Small Batch", { exact: true }).first().click();
+  await p.locator("#market").getByText("USD 24.11").waitFor();
+  await act("close");
+  await act("Settings");
+  await act("checkCatalogTab");
+  await act("Collection");
+  await p.getByText("1792 Small Batch", { exact: true }).first().click();
+  assert.equal(await p.locator("#market").getByText("USD 24.11").count(), 0);
+  console.log(
+    "PASS consent-scoped, barcode-only retail refresh and opt-out with simulated responses",
+  );
   assert.deepEqual(problems, []);
   console.log(
     "PASS offline camera and upload OCR, explicit confirmation, preserved size and manual edits, synced reload, priced listing, photo consent",

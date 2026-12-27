@@ -7,6 +7,7 @@
     "test": "node test.js && node sync-test.js && node provider-test.js && node intelligence-test.js && node m2-test.js",
     "build": "node build.js",
     "package": "sh package-preview.sh",
+    "build:lab": "node build-gift.js --lab",
     "build:gift": "node build-gift.js",
     "build:pages": "node build-gift.js --pages",
     "test:pages": "npm run build:pages && node pages-test.js",

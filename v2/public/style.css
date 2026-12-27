@@ -1538,3 +1538,58 @@ dialog:has(#editor) {
 #editor #label-text {
   min-height: 120px;
 }
+
+/* Compact paired cards allow separate markets and fee conventions. */
+.market {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.market-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr));
+  margin: 12px 0;
+}
+.market-grid article {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: none;
+}
+.market-grid article b {
+  font-size: 17px;
+  color: var(--ink);
+}
+.market-grid article span {
+  line-height: 1.35;
+}
+.market-grid article small {
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  text-transform: none;
+}
+.market-grid article small:first-child {
+  color: var(--gold);
+  font-weight: 750;
+}
+.market-grid a {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.market p {
+  margin: 8px 0;
+}
+.market [role="status"]:empty {
+  display: none;
+}
+
+.market a {
+  color: var(--gold);
+  text-underline-offset: 3px;
+}

@@ -244,6 +244,22 @@ export function attachCatalog(form, fresh, prices) {
           ? "Move closer so the name fills the frame. Avoid glare or correct the text below."
           : "",
     );
+    if (fresh && data.related?.length) {
+      const list = element("details", "");
+      list.append(
+        element("summary", "Similar names · check label"),
+        element("small", "DramValue · CC0 · names only. No details verified."),
+      );
+      for (const name of data.related) {
+        list.append(
+          button(name, () => {
+            input("name").value = name;
+            input("name").dispatchEvent(new Event("input", { bubbles: true }));
+          }),
+        );
+      }
+      box.append(list);
+    }
     if (data.multiple)
       note(
         "More than one possible brand. Crop to one label or confirm just the brand.",
