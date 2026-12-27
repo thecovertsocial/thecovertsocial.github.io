@@ -222,10 +222,12 @@ export async function checkCloudflare(recognize, trial) {
     "chat_template_kwargs",
     "max_tokens",
     "messages",
+    "model",
     "response_format",
     "stream",
     "temperature",
   ]);
+  assert.equal(request.model, model);
   assert.equal(request.messages.length, 1);
   assert.equal(request.messages[0].content.length, 2);
   assert.equal(request.messages[0].content[1].image_url.url, encode(crop));
@@ -386,6 +388,10 @@ export async function checkCloudflare(recognize, trial) {
     [
       () => reply([choice], catalogId),
       "HTTP 200 catalog ID instead of model name",
+    ],
+    [
+      () => reply([choice], model + "-private-marker"),
+      "HTTP 200 model has unverified suffix",
     ],
     [() => reply([choice], "private-marker"), "HTTP 200 model mismatch"],
     [

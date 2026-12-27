@@ -1,5 +1,9 @@
 # Covert Social development handoff
 
+## 2.1 · Live public crop diagnostics
+
+The Cloudflare connector reached Workers AI without new token bindings. [Four live calls](GEMMA-TRIAL.md) used 30.03 Neurons. Both test requests and both public crops returned a consistent unverified model suffix. Adding the explicit body model did not resolve it. No output passed strict model identity. The diagnostic field comparison found four of five hits for each reader, with different errors. Keep the offline scanner and manual confirmation.
+
 ## 2.1 · Alternative suggestions and synthetic controls
 
 [Replayed 31 licensed photos](REAL-PHOTOS.md) before and after changing expression ranking. For 22 assigned photos, both revised passes have eight exact first choices and zero wrong first choices. Incorrect lower-ranked suggestions fell from 12 to zero. [Gemma test modes](GEMMA-TRIAL.md) now use a case count and a separate Workers Free quota check. Four offline synthetic controls passed. The historical model ID remains unverified.

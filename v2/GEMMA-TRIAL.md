@@ -1,8 +1,25 @@
 # Covert Social 2.1 · Gemma bourbon comparison
 
-27 December 2026 · development only · synthetic trial complete
+27 December 2026 · development only · public crop diagnostics complete
 
 The owner verified Workers Free, no payment method, Gemma 4 26B A4B IT vision availability and the daily free allocation. The managed HTTP secret works with the ordinary Bearer header and Node 24 environment proxy. Live token verification and the account's exact model search both returned HTTP 200. The token is active and the model is listed. The operator confirmed one successful inference in account analytics. The second request yielded a raw score. The hosted review remains unverified. Cloudflare denied the account-scoped GraphQL query for today's aggregate `aiInferenceAdaptiveGroups.sum.totalNeurons` even though the HTTP transport returned 200. The initial read-only checks used no inference. The browser app continues to use offline recognition. Only the separate Node study can call Gemma. This supersedes the transport status in [the earlier handoff](HOSTED-VISION.md).
+
+## Live diagnostic comparison after d3bc17f
+
+This entry supersedes the earlier connection and pending photo status. The connected Cloudflare account listed the configured model. The standalone Node credentials remained unset. The operator reported 22.21 of 10,000 Neurons used on Workers Free. Four direct Workers AI calls reported 30.0273 Neurons in aggregate, giving an estimated 52.24 used if there was no concurrent usage. A refreshed account total was unavailable. No paid route, production changes, credentials or customer images were involved.
+
+The first synthetic request specified the model in the URL. The second also supplied the canonical name in the JSON body, a field supported by the model input schema. Both returned the same unexpected eight-letter suffix on the canonical name. The exact name lookup did not list that suffixed form, and it did not match the catalog ID. The earlier lost responses cannot be identified from this observation.
+
+**All four replies failed strict model identity validation.** We separately measured field matches in isolated diagnostics, without treating the suffix as an alias, returning results to the app or changing inventory. The connector supplied the parsed API envelope. The local transport fixture rewrapped that envelope for validation and did not measure original HTTP headers or latency. Both synthetic cases matched 6/6 raw and 6/6 against local evidence with no ambiguity. Only then did we use the two previously authorized hash-verified Open Food Facts crops below. No other images were sent. This was a separate diagnostic comparison outside the normal CLI, which stops on a mismatch.
+
+| Case | Local scanner | Unverified hosted response | Neurons |
+| --- | --- | --- | ---: |
+| Generated label, URL only | 6/6 | 6/6 | 7.7909 |
+| Generated label, URL and body | 6/6 | 6/6 | 7.7909 |
+| Jim Beam Devil’s Cut | 2/2, exact catalog suggestion first | 1/2. Correct brand, extra expression wording | 7.2636 |
+| Knob Creek Single Barrel Reserve | 2/3, family only. Proof offered for correction | 3/3 including 120 proof. No age | 7.1818 |
+
+On the real crops both readers matched four of five scored fields. The independent evidence review withheld both hosted results, even when evaluated separately from identity. Jim Beam’s local OCR joined the brand words and Knob Creek’s corrupted proof did not corroborate the hosted value. The hosted output does not establish an exact bottle ID. Keep identity checks strict pending authoritative confirmation of the suffix. Do not extrapolate accuracy from these two examples.
 
 ## What is ready
 
@@ -63,7 +80,7 @@ The preflight keeps the catalog ID for the exact model name in memory when suppl
 
 All four generated labels passed offline OCR and local corroboration with simulated responses, six fields each. Each variant changes only the proof, age or batch. Injected transports verified that one and four case runs stop at the selected count and that every request checks the quota. No hosted call was made. The active environment lacked the API host permission and both Cloudflare bindings.
 
-## Results so far
+## Historical results before the live crop diagnostics
 
 | Test | Local result | Hosted result |
 | --- | --- | --- |

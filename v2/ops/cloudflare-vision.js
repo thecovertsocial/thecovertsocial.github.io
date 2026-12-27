@@ -63,6 +63,7 @@ function modelFailure({ result, model: outer }, catalogId) {
   if (normalized === model.slice(4)) return "model missing @cf prefix";
   if (normalized === model.split("/").at(-1)) return "model name only";
   if (id === catalogId) return "catalog ID instead of model name";
+  if (id.startsWith(model + "-")) return "model has unverified suffix";
   return "model mismatch";
 }
 
@@ -166,6 +167,7 @@ export function cloudflareStudy({
         fields.join(", ") +
         " as strings or null, and evidence and ambiguous as arrays of strings. No additional keys. Always include every key. Use JSON null for absent fields and [] for no ambiguity. In evidence repeat each non-null field value as a separate identical string, including brand and expression separately even when on one line. Do not combine values or add field names.";
       const body = JSON.stringify({
+        model,
         messages: [
           {
             role: "user",
