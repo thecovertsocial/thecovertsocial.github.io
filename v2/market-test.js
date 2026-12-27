@@ -11,6 +11,41 @@ import { reviewedImage } from "./reviewed-photo.js";
 import { reference } from "./reference.js";
 import { verifyFeeds } from "./intelligence/feeds.js";
 import { gunzipSync } from "node:zlib";
+import { printedListing } from "./intelligence/label-reference.js";
+import { indexPrices } from "./intelligence/listings.js";
+const findPrice = indexPrices(JSON.parse(gunzipSync(verifyFeeds())).prices);
+const label = "1792 Small Batch 93.7 PROOF 750 mL";
+assert.equal(
+  printedListing({}, label, findPrice).listing.name,
+  "1792 Small Batch",
+);
+assert.equal(
+  printedListing({}, "1792 Small Batch 46.85% ABV 75 cl", findPrice).listing
+    .proof,
+  93.7,
+);
+for (const bad of [
+  "1792 Small Batch",
+  "1792 Small Batch 750 mL",
+  label + " 45% ABV",
+  label + " Private",
+  label + " 2024",
+  label.replace("750", "700"),
+  label.replace("93.7", "90"),
+])
+  assert(!printedListing({}, bad, findPrice));
+for (const patch of [
+  { age: "17" },
+  { name: "1792" },
+  { year: "2017" },
+  { edition: "Pick" },
+  { barcode: "080660001203" },
+  { size: "700" },
+  { proof: "100" },
+])
+  assert(!printedListing(patch, label, findPrice));
+assert(!findPrice({ name: "Benchmark Old #8", age: "8" }));
+assert(findPrice({ name: "1792 12 Year", age: "12" }));
 const row = {
   name: "Example expression",
   brand: "Example",

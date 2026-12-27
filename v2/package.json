@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node test.js && node sync-test.js && node provider-test.js && node intelligence-test.js && node price-watch-test.js && node market-test.js && node recognition-test.js && node research-study-test.js && node m2-test.js",
+    "test": "node test.js && node sync-test.js && node provider-test.js && node intelligence-test.js && node price-watch-test.js && node market-test.js && node recognition-test.js && node research-study-test.js && node firebase-vision-test.js && node m2-test.js",
     "build": "node build.js",
     "package": "sh package-preview.sh",
     "build:lab": "node build-gift.js --lab",

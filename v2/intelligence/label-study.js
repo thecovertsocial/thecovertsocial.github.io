@@ -94,7 +94,11 @@ export function reviewLabel(response, transcript, recognize) {
   }
   if (!observations.brand || doc.ambiguous.length) return fallback;
   // Keep the whole transcript for conflict and competing-brand checks.
-  const { candidates } = recognize({ name: "" }, transcript.slice(0, 600));
+  const { candidates, conflict, multiple, needsYear } = recognize(
+    { name: "" },
+    transcript.slice(0, 600),
+  );
+  if (conflict || multiple || needsYear) return fallback;
   return {
     review: true,
     observations,

@@ -237,7 +237,7 @@ export function attachCatalog(form, fresh, prices) {
     }
     const fromPhoto = !!photoText;
     note(
-      candidates.length
+      candidates.length || data.printed
         ? fromPhoto
           ? "From your photo · confirm the expression"
           : "Choose the label to fill blank fields"
@@ -277,6 +277,31 @@ export function attachCatalog(form, fresh, prices) {
           year.scrollIntoView({ block: "center" });
         }),
       );
+    }
+    if (fromPhoto && data.printed && fresh) {
+      const { listing: verified, hints: printed } = data.printed;
+      const use = button("Use printed label · " + verified.name, () => {
+        if (data.ticket !== job) return;
+        set("name", verified.name);
+        for (const [k, v] of Object.entries(printed)) set(k, v);
+        set(
+          "source",
+          "Label confirmed · compared with BarrelDex (barreldex.com) · CC BY 4.0",
+        );
+        note("Check the size and release before saving.");
+        prices();
+        renderPrices(form, verified, entry());
+      });
+      use.append(
+        element(
+          "small",
+          verified.proof +
+            " proof · " +
+            verified.size +
+            " mL · matches BarrelDex retail reference",
+        ),
+      );
+      box.append(use);
     }
     for (const c of candidates) {
       const b = button(c.label, () => {

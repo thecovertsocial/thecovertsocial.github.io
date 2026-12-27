@@ -141,6 +141,31 @@ try {
     await hit.click();
     assert.equal(await p.inputValue("#editor [name=brand]"), "Buffalo Trace");
     await act("close");
+    if (pass === "offline") {
+      await act("Add bottle");
+      await p.locator("#photo").setInputFiles(fixture);
+      await p.getByText("Review label text", { exact: true }).click();
+      await p.fill("#label-text", "1792 Small Batch 93.7 PROOF 750 mL");
+      await p.click("#rematch");
+      const use = p.getByRole("button", {
+        name: /Use printed label · 1792 Small Batch/,
+      });
+      await use.waitFor();
+      assert.equal(await p.inputValue("#editor [name=name]"), "");
+      await use.click();
+      assert.equal(
+        await p.inputValue("#editor [name=name]"),
+        "1792 Small Batch",
+      );
+      assert.equal(await p.inputValue("#editor [name=proof]"), "93.7");
+      assert.equal(await p.inputValue("#editor [name=size]"), "750");
+      assert.equal(await p.inputValue("#editor [name=value]"), "");
+      assert.match(
+        await p.locator("#listing").textContent(),
+        /NC retail listing/,
+      );
+      await act("close");
+    }
     if (pass === "online") {
       await p.context().setOffline(true);
       await p.reload();

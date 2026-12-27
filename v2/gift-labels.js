@@ -1,4 +1,5 @@
 import { relatedLabels } from "./intelligence/related.js";
+import { printedListing } from "./intelligence/label-reference.js";
 // Public, pinned reference data only. No inventory or account access.
 import { createRecognizer } from "./intelligence/recognition.js";
 import { indexPrices } from "./intelligence/listings.js";
@@ -28,6 +29,8 @@ self.onmessage = async ({ data: { ticket, row, text } }) => {
   try {
     const lookup = await ready;
     const result = lookup(row, text);
+    if (text && !result.conflict && !result.multiple && !result.needsYear)
+      result.printed = printedListing(row, text, price);
     if (
       !text &&
       !result.candidates.length &&
