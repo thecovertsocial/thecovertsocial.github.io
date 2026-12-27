@@ -20,6 +20,19 @@ assert.deepEqual(
     abv: "66.6",
   },
 );
+for (const label of ["PR00F: 112", "112 PR0OF", "112 PRO0F"]) {
+  assert.deepEqual(readFacts(label).hints, {});
+  assert.deepEqual(readFacts(label + "\n56% ABV").hints, {
+    proof: "112",
+    abv: "56",
+  });
+  assert.deepEqual(readFacts(label + "\n50% ABV"), {
+    hints: {},
+    ambiguous: true,
+  });
+}
+assert.deepEqual(readFacts("56% ABV\n112 proof\nPR00F: 120").hints, {});
+assert.deepEqual(readFacts("60% ABV\n120P1005").hints, { abv: "60" });
 assert.equal(readFacts("Batch#8").hints.edition, "Batch 8");
 assert(readFacts("Proof: 110\n90 proof").ambiguous);
 assert(readFacts("Batch #A123\nBatch No.\nB524").ambiguous);

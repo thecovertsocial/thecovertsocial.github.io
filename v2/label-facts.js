@@ -5,11 +5,11 @@ export function readFacts(text) {
   const fields = {};
   // A line break frequently separates a caption from the value. Only
   // reverse a proof line if the whole line is an explicit caption/value.
-  const source = String(text)
+  let source = String(text)
     .slice(0, 600)
     .replace(
-      /^[ \t]*proof[ \t]*[:#][ \t]*(?:\r?\n[ \t]*)?(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*$/gim,
-      "$1 proof",
+      /^[ \t]*(pr[o0][o0]f)[ \t]*[:#][ \t]*(?:\r?\n[ \t]*)?(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*$/gim,
+      "$2 $1",
     );
   // Only an explicit release marker qualifies. Founding and bottling dates
   // and the numbers in ordinary "small batch" text are not identifiers.
@@ -62,6 +62,20 @@ export function readFacts(text) {
     (v) => v,
     100,
   );
+  // OCR sometimes reads either O as zero. Accept that correction only
+  // with an independent ABV on the label and an exact strength match.
+  let strengthConflict = false;
+  if (fields.abv) {
+    const expected = 2 * fields.abv;
+    source = source.replace(
+      /(?<!\d[.,])\b(\d{1,3}(?:[.,]\d{1,2})?)\s*pr(?:0[o0]|o0)f\b/gi,
+      (match, value) => {
+        if (number(value) === expected) return value + " proof";
+        strengthConflict = true;
+        return match;
+      },
+    );
+  }
   unique(
     "proof",
     /(?<!\d[.,])\b(\d{1,3}(?:[.,]\d{1,2})?)\s*proof\b/gi,
@@ -78,9 +92,10 @@ export function readFacts(text) {
     5000,
   );
   if (
-    fields.abv &&
-    fields.proof &&
-    Math.abs(+fields.proof - 2 * fields.abv) > 0.11
+    strengthConflict ||
+    (fields.abv &&
+      fields.proof &&
+      Math.abs(+fields.proof - 2 * fields.abv) > 0.11)
   ) {
     ambiguous = true;
     delete fields.abv;
