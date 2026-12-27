@@ -1,8 +1,12 @@
 # Covert Social development handoff
 
+## 2.1 · 27 December 2026 · Firebase AI Logic and Firecrawl Local
+
+Tested code `c4049b4` on `covert-social-v2.1`. Read [integration checks](INTEGRATION-CHECKS.md) for the live zero-credit Firecrawl Local audit, the offline Firebase AI Logic experiment, exact printed label review, real-photo results and remaining access needs. [All three CI jobs passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52075805565). Local npm run test:all, test:pages and test:staging passed. No deployment. No external inference. Neither the synthetic SDK responses nor the 204/212 generated exact text matches are live Gemini or photo accuracy results. On the 15-photo replay the new strict shortcut triggered zero times. The next study needs verified free model terms and a separate approved staging setup before any image transmission.
+
 ## 2.1 · 27 December 2026 · scanner and market review
 
-Continue on `covert-social-v2.1` in [draft #2](https://github.com/thecovertsocial/thecovertsocial.github.io/pull/2). The latest tested code is `329acd4`. See [real-photo measurements and study restrictions](REAL-PHOTOS.md) and [price sources, permission drafts and background processing](MARKET-SOURCES.md). The 15 new photos gave 9 brand hits and 3 of 11 assigned expression hits. Retain confirmation. A new optional local focus control preserves the original photo. Use fresh samples for future tuning and review on physical iPhone hardware before considering release.
+Earlier checkpoint `329acd4` in [draft #2](https://github.com/thecovertsocial/thecovertsocial.github.io/pull/2). See [real-photo measurements and study restrictions](REAL-PHOTOS.md) and [price sources, permission drafts and background processing](MARKET-SOURCES.md). The 15 new photos gave 9 brand hits and 3 of 11 assigned expression hits. Retain confirmation. A new optional local focus control preserves the original photo. Use fresh samples for future tuning and review on physical iPhone hardware before considering release.
 
 [All three checks passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52074260279), including mobile WebKit and Chromium offline scanning, the Firebase Auth and Firestore emulators, isolated rules and V1 coexistence. Local npm run test:all, test:pages and test:staging passed. An earlier browser run failed with a TypeError without a usable location. It did not recur on the last two CI runs or local retest. Retain diagnostic monitoring. Pages and staging checks simulated their origins. No live changes.
 
