@@ -1,5 +1,7 @@
 # Covert Social 2.1 development record
 
+**Earlier checkpoint.** See [new real-photo results](REAL-PHOTOS.md) and [market evidence](MARKET-SOURCES.md) for the current scanner, tests and restrictions.
+
 [Issue #1](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1) · 26–27 December 2026 · `covert-social-v2.1`
 
 The branch starts at `84e10a6` on the 2.0 source line. Before the first change, all 29 generated Pages files matched deployed `7d34feb` byte for byte. The release tag `v1.3-recovery` still points to `70461f1`. The work here is isolated. No deployment, customer login, production data read, rule publication, billing change or durable credential was needed.

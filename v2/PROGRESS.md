@@ -1,6 +1,14 @@
 # Covert Social development handoff
 
-## 2.1 · 27 December 2026
+## 2.1 · 27 December 2026 · scanner and market review
+
+Continue on `covert-social-v2.1` in [draft #2](https://github.com/thecovertsocial/thecovertsocial.github.io/pull/2). The latest tested code is `329acd4`. See [real-photo measurements and study restrictions](REAL-PHOTOS.md) and [price sources, permission drafts and background processing](MARKET-SOURCES.md). The 15 new photos gave 9 brand hits and 3 of 11 assigned expression hits. Retain confirmation. A new optional local focus control preserves the original photo. Use fresh samples for future tuning and review on physical iPhone hardware before considering release.
+
+[All three checks passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52074260279), including mobile WebKit and Chromium offline scanning, the Firebase Auth and Firestore emulators, isolated rules and V1 coexistence. Local npm run test:all, test:pages and test:staging passed. An earlier browser run failed with a TypeError without a usable location. It did not recur on the last two CI runs or local retest. Retain diagnostic monitoring. Pages and staging checks simulated their origins. No live changes.
+
+For a fresh isolated preview use Node 24 in v2, `npm ci`, `npm run build:lab` and `node serve-lab.js` for loopback. For the private Cloud portal set CODEX_PREVIEW_HOST to the assigned preview hostname without scheme or slash before starting. Run `node lab-test.js` in another shell. Reload clears the synthetic collection. Close old tabs and reopen after upgrades. Never serve the source tree or publish the private portal address. No permanent process is provisioned. The signed-out price watcher runs only with the standalone development backend. Gemini and Tavily have offline contract tests only. No authorization for provisioning, model calls, paid services or production changes.
+
+## Earlier 2.1 checkpoint · 27 December 2026
 
 Use `covert-social-v2.1` and the [recognition record](RECOGNITION.md) for [Issue #1](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1). The work starts from the reconciled gift source. Version 2.0 remains live at `7d34feb`. The Pages artifact is separate from the development source. Never merge the source tree directly into the Pages root. The release-year prompt, offline OCR review, compatible retail references and worker retries are in `399fd2d`. [Both GitHub checks passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52067704477). The independent brand and age check found 57/120 hits versus 58 for 2.0. Real low-resolution image recognition, an independent expression-level review, a physical iPhone pass and a permanent scoped research host remain open. The following preview notes are historical.
 

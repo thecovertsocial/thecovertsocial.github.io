@@ -1,0 +1,75 @@
+# Covert Social 2.1 · real photographs
+
+27 December 2026 · [Issue #1](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1) · development only. This supersedes the photo pilot in [the first recognition report](RECOGNITION.md). See [pricing, permissions and automation](MARKET-SOURCES.md).
+
+## What to expect
+
+Use **Add bottle → Camera** or **Photo library**. Start online for the first model download. Try a front label and then a barcode. For background bottles, choose **Focus on part of the label**, adjust the frame and tap **Read this area**. This re-encodes a local selection and keeps the original draft photo. The physical iPhone checks still needed are glare, multiple bottles, upside-down text, HEIC capture, memory pressure after repeated scans, working offline after the first load, and camera access after installing to the home screen. The isolated lab has no login and forgets test inventory on reload. In the full collector app, saving a photo still saves it with the bottle.
+
+Barcode detection runs before OCR in the editor. These measurements isolate OCR and catalog ranking. On 40 separately generated UPC images, 40 decoded, 36 matched checked references and four required manual entry. For 36 known typed names, 17 qualified for specification completion, 18 for family details only and one required manual review. These are reference checks. The earlier [120-product independent typed check](RECOGNITION.md) found no overall improvement.
+
+## Frozen comparison
+
+| Sample and reader | Brand first / top 3 | Expression first / top 3 | No candidate | First / median / p95 ms | Peak RSS increase |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pilot, 23 · earlier 2.1 | 4 / 4 | 1 / 1 | 19 | 1518 / 1116 / 2407 | 96 MiB |
+| Pilot, 23 · local neural | 16 / 17 | 6 / 7 | 4 | 2294 / 673 / 1721 | 222 MiB |
+| Pilot · fixed crop | 12 / 12 | 5 / 6 | 7 | 2097 / 558 / 1670 | 241 MiB |
+| Pilot · contrast | 15 / 16 | 4 / 5 | 5 | 2077 / 719 / 2077 | 274 MiB |
+| Pilot · both | 12 / 12 | 5 / 6 | 6 | 1765 / 706 / 1491 | 242 MiB |
+| New photos, 15 · earlier 2.1 | 1 / 1 | 1 / 1 | 14 | 561 / 809 / 1518 | 94 MiB |
+| New photos, 15 · local neural | 9 / 9 | 3 / 3 | 4 | 2375 / 615 / 2375 | 170 MiB |
+
+**New photos** yielded 60% brand recall, 3/11 (27%) exact expressions among assignable examples, 3/15 (20%) overall and 4/15 (27%) unanswered. Two nonempty results missed the strict brand test. Every OCR suggestion required confirmation. Zero auto-fills means there are no automatic decisions from which to estimate precision. A correct expression does not establish volume, batch or year. Median improved while the first scan, p95 and memory on this small sample got worse.
+
+[Development set](docs/recognition-pilot.json) includes 19 reference and four Ontario photos used during development. Thirteen IDs are proxies. [Additional sample](docs/recognition-us.json) was frozen in a272c0f after the matcher change in 3242de5 and before comparison. From 175 eligible [Ontario snapshot](https://github.com/chowe123/LCBO-Data/blob/15af8ca3db1b9731e7b147a488ed5d467f8b512d/lcbo_all_products.csv) US whiskey candidates we queried 92 distinct codes including 26 targeted requests for scarce expressions. We stopped on rate limiting and resumed after cooldown. Only 15 yielded the tested public 400 px front files. The sample includes Blanton’s, Knob Creek, Baker’s, Bulleit Barrel Strength, multiple Jack Daniel’s sizes and 375 mL Skrewball. New files can overlap previous brands or expressions. Scarce vintages are poorly represented. This is a small availability sample with one reviewer.
+
+Brand is lowercase ASCII letters and digits after stripping punctuation and spaces. A longer brand field such as WhistlePig PiggyBack fails the strict Whistle Pig check. Rebel was judged by the printed name. Eleven images have a catalog expression ID. An uncertain single barrel, batch, dark reverse label and missing catalog expression have no ID. None counts as an expression hit. No tuning on these judgments. Fresh, independently reviewed photos are needed for another iteration.
+
+| Public code | Brand first | Expression first | No suggestion | ms |
+| --- | --- | --- | --- | ---: |
+| 0080244002039 | – | – | yes | 2375 |
+| 0080686005018 | yes | – | – | 520 |
+| 0080686015406 | – | – | yes | 512 |
+| 0080686016816 | yes | – | – | 966 |
+| 0082000744535 | yes | yes | – | 587 |
+| 0082000778516 | yes | – | – | 759 |
+| 0082184080894 | – | – | yes | 208 |
+| 0082184080900 | yes | – | – | 1100 |
+| 0082184080924 | yes | – | – | 956 |
+| 0085246500101 | yes | yes | – | 615 |
+| 0088352133942 | – | – | – | 830 |
+| 0721059847506 | yes | – | – | 450 |
+| 0811538019323 | yes | yes | – | 350 |
+| 0850001901116 | – | – | – | 781 |
+| 0860265002450 | – | – | yes | 151 |
+
+### Failure analysis and device cost
+
+- A sideways Jack Daniel’s label (082184090466) became readable after clockwise rotation. A Macallan box behind Jameson led to a competing-brand check. Neither brand gets an inferred strength. Tiny curved script, glare, dark or reverse photos, skew and incomplete catalog entries remain common limits. A fixed center crop lost useful text. Contrast alone lost one top-three brand. The optional user-selected crop came after the benchmark and has no measured recall claim.
+- The worker uses English PaddleOCR v3 detection and v4 recognition via [paddle-ocr-onnx-models](https://github.com/ocavue/paddle-ocr-onnx-models) 0.2.0 and RapidOCR (Apache 2.0), with [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.24.3 (MIT). The build includes vision-notices.txt. It limits detection to 576 px, reads up to ten oriented lines and releases the single-threaded worker after 30 seconds idle. Three lazy assets total about 22 MB. A service worker caches them after use. Unsupported or cold offline devices can use Tesseract, also available under **Review label text**.
+- Headless Chromium on Linux, touch viewport 375 × 812. One pass per condition, warmed catalog, loopback assets, from photo input to candidates, including the first model load. No external calls. Excludes autofocus, barcode processing, internet download and human review. Peak RSS sums Chromium process RSS at 100 ms intervals above the warmed baseline. It can count shared pages twice or miss short peaks. These measurements cannot predict iPhone memory use.
+
+### Reproduction and attribution
+
+Use Node 24, npm ci and npm run build:gift in v2. Provide local, unmodified JPEG files named by code with a .jpg suffix. SHA-256 checks are mandatory. The public source URLs for the new sample are in the manifest. Photos are credited to [Open Food Facts contributors](https://world.openfoodfacts.org/data) under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), product database ODbL. No images or customer data are included. Observe request limits, attribution and third-party label rights.
+
+```sh
+node photo-study.js docs/recognition-us.json /path/to/photos
+node photo-study.js docs/recognition-us.json /path/to/photos /path/to/e7adf42/v2
+node photo-study.js docs/recognition-pilot.json /path/to/pilot "" contrast
+```
+
+For the earlier reader build the e7adf42 gift artifact separately. The last argument also supports crop or combined. Fixed crop uses 80% width and 64% height, rescaled. Contrast is 140%.
+
+### Catalog additions
+
+- [Whiskey, Beer and California Wine Label Metadata](https://huggingface.co/datasets/cola-cloud/whiskey-beer-and-california-wine-label-metadata/tree/2e18c0fbad90a18ced4dd7cafa2e8f1562a44aa3) by COLA Cloud LLC, 2026, based on TTB Public COLA Registry records, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Run `node intelligence/prepare-approvals.js /path/to/cola_sample.csv`. The pinned 150 approvals include 50 whiskey records and 20 with codes. Remove two sharing a code and one missing product, combine brand and product and keep 17 review-only suggestions with date and approval ID. Approval does not verify current availability, proof or size. No images or endorsement implied.
+- The pinned 12,473-record inventory remains the primary catalog. A separate 10,489-title DramValue index offers spelling leads on eligible typed misses only. It never supplies valuations.
+- Nine visually reviewed Open Food Facts images have exact barcode and file digest checks. A compatible checked bottle with an empty photo can receive a draft image after a permitted lookup. Different bytes require review. A saved response test for Maker’s Mark dropped the staged image on a change from 750 to 700 mL. Unrelated photos and explicit removals are protected. No photo is sent to a recognition service.
+
+### Gemini assessment
+
+The [Firebase AI Logic SDK](https://firebase.google.com/docs/ai-logic) supports a Gemini Developer API backend, structured output and limited-use App Check tokens. [Study code](intelligence/label-study.js) builds a real Firebase SDK response schema for visible brand, expression, strength, volume, age, release and batch, plus evidence and ambiguity. It checks fixture replies against an independent local transcript, rejects unsupported claims and only returns review candidates. It cannot recover words entirely missing from that transcript. No API transport, model account, key, image transmission or Google Search grounding is enabled. No Gemini accuracy or latency result is available.
+
+Direct access to [model availability](https://firebase.google.com/docs/ai-logic/models), [Spark pricing](https://firebase.google.com/docs/ai-logic/pricing?api=dev), [terms](https://ai.google.dev/gemini-api/terms) and [model pricing](https://ai.google.dev/gemini-api/docs/pricing) returned proxy 403. Before enabling a study, verify eligible no-billing model and quota, personal app eligibility, adult/region rules, retention and free-content training terms. Require explicit approval for isolated Spark provisioning, enforce App Check and project caps, and refuse paid fallback. Use synthetic or separately authorized crops only, with visual exclusion of faces, private text and background and explicit per-image consent. Never send an original file, identity, catalog or collection. Compare the same frozen JPEG set only if its rights cover external inference. The current crop control runs entirely locally.
