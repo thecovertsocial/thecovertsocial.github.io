@@ -1,5 +1,7 @@
 # Firebase vision and Firecrawl checks
 
+**Later update.** [Hosted vision and scheduling](HOSTED-VISION.md) supersedes the access and model findings below. Firebase now confirms the model can process images without a billing link. Provider terms, account checks and actual hosted accuracy remain open.
+
 27 December 2026 · [Issue #1](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1) · code `c4049b4` on `covert-social-v2.1`
 
 ## What changed for collectors

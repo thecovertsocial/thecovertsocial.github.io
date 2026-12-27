@@ -1,5 +1,11 @@
 # Covert Social development handoff
 
+## 2.1 · 27 December 2026 · vision benchmark and scheduling
+
+[Study results, access checks and next steps](HOSTED-VISION.md) for [Issue #1](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1#issuecomment-8115027613). Code `a23702e` and CI diagnostics `30af9c3`. On ten alternate views, first-expression matches among seven labeled examples were 1 for app OCR, 3 for MobileNet and 4 for ResNet. Both retrieval models missed all four first-choice cross-code expression tests. Keep local confirmation. The Firebase and Workers AI studies used simulated responses only. No hosted benchmarks, uploads, deployments, new resources or access changes. Published documentation supports two no-billing candidates. Review the exact terms redirects and verify account eligibility before any staged inference.
+
+[All three GitHub checks passed at 30af9c3](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52077733851) including mobile WebKit and the official isolated Firebase emulators. Local build, test:all, test:pages and test:staging passed. An [earlier Chromium run](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52077411213) failed with a TypeError in test.js. Four consecutive local repetitions passed. Added phase diagnostics in place of dumping page text. No assertions were relaxed. Root cause remains unconfirmed. Pages and main stayed on `7d34feb`.
+
 ## 2.1 · 27 December 2026 · Firebase AI Logic and Firecrawl Local
 
 Tested code `c4049b4` on `covert-social-v2.1`. Read [integration checks](INTEGRATION-CHECKS.md) for the live zero-credit Firecrawl Local audit, the offline Firebase AI Logic experiment, exact printed label review, real-photo results and remaining access needs. [All three CI jobs passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52075805565). Local npm run test:all, test:pages and test:staging passed. No deployment. No external inference. Neither the synthetic SDK responses nor the 204/212 generated exact text matches are live Gemini or photo accuracy results. On the 15-photo replay the new strict shortcut triggered zero times. The next study needs verified free model terms and a separate approved staging setup before any image transmission.
