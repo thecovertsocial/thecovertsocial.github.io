@@ -2,7 +2,7 @@
 
 ## 2.1 · 27 December 2026 · Synthetic Gemma attempt
 
-One synthetic attempt stopped without a usable score. No retry or external real image processing. [Trial notes](GEMMA-TRIAL.md) supersede earlier connectivity entries. Obtain fresh post-attempt usage before the next trial. Offline tests passed for sanitized failure reporting, rejection of active tools, acceptance of empty tool lists, quota gates and local recognition.
+Account analytics confirmed one successful synthetic Gemma inference consuming about 7.21 Neurons. The study stopped without a usable score. Two attempts remain including the required second synthetic check. No retry or external real image processing. [Trial notes](GEMMA-TRIAL.md) supersede earlier connectivity entries. Obtain fresh post-attempt usage before the next trial. Offline tests passed for sanitized failure reporting, rejection of active tools, acceptance of empty tool lists, quota gates and local recognition.
 
 ## 2.1 · 27 December 2026 · Cloudflare connectivity restored
 
