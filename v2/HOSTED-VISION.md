@@ -1,5 +1,7 @@
 # Covert Social 2.1 · vision decision and scheduling
 
+**Updated decision.** [The live terms review and scanner results](VISION-ELIGIBILITY.md) supersede the network and eligibility findings here. Keep Gemini Developer API disabled for this personal gift.
+
 27 December 2026 · [Coordinator request](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1#issuecomment-8115027613) · development branch only
 
 **Keep recognition local and require review.** The two hosted study adapters have passed synthetic tests. No live image has been submitted. There is no hosted accuracy, latency or remaining quota measurement. The previous [network findings](INTEGRATION-CHECKS.md) are superseded below. No account, resource, billing, permissions, inventory, storefront or production changes.

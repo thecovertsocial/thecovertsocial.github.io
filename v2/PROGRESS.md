@@ -1,5 +1,9 @@
 # Covert Social development handoff
 
+## 2.1 · 27 December 2026 · Gemini terms and local recognition
+
+[Decision, real photos and access details](VISION-ELIGIBILITY.md). Keep Gemini Developer API disabled for personal consumer use. No new permissions requested. Code `9208aac` handles upside-down photos and joined expression words. The 48-photo replay improved first-choice expression hits from 10 to 11 of 31 assigned. On six fresh photos four brands and one of four assigned expressions were correct first. No auto-fills. Next focus on sibling expressions and confirmed aliases. Local build, test:all, scanner lab, Pages and simulated staging passed. [All three CI checks passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52078590553). No hosted inference or production changes. Physical iPhone retest remains open.
+
 ## 2.1 · 27 December 2026 · vision benchmark and scheduling
 
 [Study results, access checks and next steps](HOSTED-VISION.md) for [Issue #1](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1#issuecomment-8115027613). Code `a23702e` and CI diagnostics `30af9c3`. On ten alternate views, first-expression matches among seven labeled examples were 1 for app OCR, 3 for MobileNet and 4 for ResNet. Both retrieval models missed all four first-choice cross-code expression tests. Keep local confirmation. The Firebase and Workers AI studies used simulated responses only. No hosted benchmarks, uploads, deployments, new resources or access changes. Published documentation supports two no-billing candidates. Review the exact terms redirects and verify account eligibility before any staged inference.
