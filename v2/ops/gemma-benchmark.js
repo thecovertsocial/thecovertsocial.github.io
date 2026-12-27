@@ -12,13 +12,20 @@ import { createRecognizer } from "../intelligence/recognition.js";
 import { labelCorrections } from "../label-facts.js";
 import { trial, localScore } from "./gemma-trial.js";
 import { gemmaModel, preflight } from "./cloudflare-preflight.js";
+import { photoScore } from "./photo-score.js";
 const [dir, mode] = process.argv.slice(2);
+const expanded = mode === "--offline-crops";
 const suite = dir === "--synthetic-suite";
 const syntheticOnly = suite || dir === "--synthetic";
 const live = mode === "--live";
-if (!dir || (mode && !live) || process.argv.length > 4)
+if (
+  !dir ||
+  (mode && !live && !expanded) ||
+  (expanded && syntheticOnly) ||
+  process.argv.length > 4
+)
   throw Error(
-    "Expected --synthetic, --synthetic-suite or photo directory and optional --live",
+    "Expected --synthetic, --synthetic-suite or photo directory and optional --live or --offline-crops",
   );
 const account = process.env.CLOUDFLARE_ACCOUNT_ID,
   token = process.env.CLOUDFLARE_API_TOKEN;
@@ -70,22 +77,26 @@ const cases = [
   },
 ];
 // Each additional control changes one printed detail of the same family.
-const selected = suite
-  ? [
-      cases[0],
-      ...[
-        ["proof", "120 proof"],
-        ["age", "12 years"],
-        ["batch", "Batch B524"],
-      ].map(([field, value]) => ({
-        id: "control-" + field,
-        expected: { ...cases[0].expected, [field]: value },
-      })),
-    ]
-  : syntheticOnly
-    ? [cases[0]]
-    : cases;
-const refs = JSON.parse(readFileSync("docs/recognition-us.json"));
+const selected = expanded
+  ? JSON.parse(readFileSync("ops/gemma-crops.json"))
+  : suite
+    ? [
+        cases[0],
+        ...[
+          ["proof", "120 proof"],
+          ["age", "12 years"],
+          ["batch", "Batch B524"],
+        ].map(([field, value]) => ({
+          id: "control-" + field,
+          expected: { ...cases[0].expected, [field]: value },
+        })),
+      ]
+    : syntheticOnly
+      ? [cases[0]]
+      : cases;
+const refs = (expanded ? ["us", "scotch"] : ["us"]).flatMap((region) =>
+  JSON.parse(readFileSync("docs/recognition-" + region + ".json")),
+);
 const recognize = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
 const bundle = await build({
   entryPoints: ["vision-reader.js"],
@@ -178,6 +189,11 @@ try {
       },
       { src, crop: item.crop, expected: item.expected },
     );
+    if (expanded) {
+      const { ids } = refs.find((r) => r.code === item.code);
+      console.log(item.code, photoScore(recognize, ids, pixels.text));
+      continue;
+    }
     prepared.push({ ...item, ...pixels });
     console.log(item.id, "local", localScore(prepared.at(-1), recognize));
     // Report possible corrections separately. Never alter the OCR or

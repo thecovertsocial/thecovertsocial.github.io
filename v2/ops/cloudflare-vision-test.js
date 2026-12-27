@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { photoScore, transcriptionScore } from "./photo-score.js";
 import { PNG } from "pngjs";
 import { crc32, gunzipSync } from "node:zlib";
 import { verifyFeeds } from "../intelligence/feeds.js";
@@ -8,6 +9,42 @@ import { preflight } from "./cloudflare-preflight.js";
 import { trial as compareTrial, scoreFields } from "./gemma-trial.js";
 
 export async function checkCloudflare(recognize, trial) {
+  const ids = ["1"];
+  const rank = (candidate) => () => ({ candidates: [candidate] });
+  const exact = rank({ id: "1" });
+  assert.equal(photoScore(exact, ids, "label"), "exact");
+  assert.equal(photoScore(exact, [], "label"), "unscored");
+  assert.equal(photoScore(rank({ id: "2" }), ids, "label"), "incorrect");
+  for (const flag of ["family", "brandOnly"]) {
+    assert.equal(
+      photoScore(rank({ id: "1", [flag]: true }), ids, "label"),
+      "uncertain",
+    );
+  }
+  const scoringDoc = {
+    brand: "Example",
+    expression: null,
+    abv: null,
+    proof: null,
+    size: null,
+    age: null,
+    releaseYear: null,
+    batch: null,
+    evidence: ["Example"],
+    ambiguous: [],
+  };
+  assert.equal(transcriptionScore(exact, ids, scoringDoc), "exact");
+  for (const change of [
+    { ambiguous: ["age"] },
+    { extra: true },
+    { proof: 120 },
+    { brand: null },
+  ]) {
+    assert.equal(
+      transcriptionScore(exact, ids, { ...scoringDoc, ...change }),
+      "uncertain",
+    );
+  }
   const find = indexPrices(JSON.parse(gunzipSync(verifyFeeds())).prices);
   const model = "@cf/google/gemma-4-26b-a4b-it";
   const account = "a".repeat(32);
@@ -391,6 +428,10 @@ export async function checkCloudflare(recognize, trial) {
     ],
     [
       () => reply([choice], model + "-private-marker"),
+      "HTTP 200 model has unverified suffix",
+    ],
+    [
+      () => reply([choice], model + "-abcdefgh"),
       "HTTP 200 model has unverified suffix",
     ],
     [() => reply([choice], "private-marker"), "HTTP 200 model mismatch"],

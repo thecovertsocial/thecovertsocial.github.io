@@ -323,6 +323,9 @@ export function createRecognizer(rows) {
           "cask strength",
         ].filter((phrase) => printed.includes(" " + phrase + " "))
       : [];
+    // Preserve an explicit expression even if a conflicting strength
+    // eliminates its catalog row. Never substitute the standard bottle.
+    const makers46 = photo && /\bmakers ?mark (?:no )?46\b/.test(printed);
     const strengthStyle = styles.some((phrase) => phrase.endsWith(" strength"));
     const varieties = [
       "bourbon",
@@ -342,6 +345,7 @@ export function createRecognizer(rows) {
     ];
     for (const { r, keys, identity, brand, details } of ids) {
       if (r.conflict || mismatched(r, q)) continue;
+      if (makers46 && !identity.has("46")) continue;
       if (colour && !identity.has(colour)) continue;
       if (strengthStyle && !/\b(?:cask|barrel) strength\b/.test(key(r.label)))
         continue;
@@ -363,11 +367,21 @@ export function createRecognizer(rows) {
         !hits.some((w) => salient(w) || /^\d{4}$/.test(w))
       )
         continue;
+      // "Old" and a partial brand cannot establish a numbered release.
+      if (
+        photo &&
+        brand.some(
+          (w, i) => /^\d+$/.test(w) && brand[i - 1] === "no" && !have.has(w),
+        )
+      )
+        continue;
       // Shared descriptors alone can point to an unrelated producer.
       if (
         photo &&
-        hits.some((w) => w === "smooth" || w === "royal") &&
-        !hits.some((w) => w !== "smooth" && w !== "royal" && salient(w))
+        !hits.some(
+          (w) => salient(w) && !/^(smooth|royal|sour|mash)$/.test(w),
+        ) &&
+        hits.some((w) => /^(smooth|royal|sour|mash)$/.test(w))
       )
         continue;
       if (hits.length < Math.ceil(brand.filter(salient).length * 0.55))

@@ -4,6 +4,42 @@
 
 The owner verified Workers Free, no payment method, Gemma 4 26B A4B IT vision availability and the daily free allocation. The managed HTTP secret works with the ordinary Bearer header and Node 24 environment proxy. Live token verification and the account's exact model search both returned HTTP 200. The token is active and the model is listed. The operator confirmed one successful inference in account analytics. The second request yielded a raw score. The hosted review remains unverified. Cloudflare denied the account-scoped GraphQL query for today's aggregate `aiInferenceAdaptiveGroups.sum.totalNeurons` even though the HTTP transport returned 200. The initial read-only checks used no inference. The browser app continues to use offline recognition. Only the separate Node study can call Gemma. This supersedes the transport status in [the earlier handoff](HOSTED-VISION.md).
 
+## Expanded comparison after 291f84f
+
+On 27 December 2026 the connected account received one generated control and 12 public label crops through direct Workers AI. The configured model was `@cf/google/gemma-4-26b-a4b-it` in the URL and body throughout. The [model documentation](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) and the account's `ai/models/schema` describe the request model and a required output string, `result.model` in the REST envelope. The schema describes it as “The model used for the chat completion.” It supplies no equivalence rule for suffixes.
+
+The control and 11 photos returned the same eight-letter suffix. Searching the exact returned identifier gave zero exact catalog matches and querying its schema returned HTTP 404, code 6002. The standard Bulleit photo returned the canonical ID and passed identity validation with the same request configuration. This variation does not establish which backend served the other calls. Keep exact equality until Cloudflare documents the relationship. The canonical response failed local expression corroboration. **Zero hosted photo results cleared both gates.** No settings or credentials needed changing.
+
+The control matched all six fields against generated text and local OCR. Separate diagnostic calls used the existing connector and replayed parsed envelopes through the local validator. The live CLI still stops on identity failure. The raw comparison below measures the top catalog suggestion from transcribed fields alone, even for rejected responses. No rejected output is available to the app. All photo suggestions require confirmation.
+
+| Input on 11 assigned photos | Exact | Incorrect | Uncertain |
+| --- | ---: | ---: | ---: |
+| Offline OCR before | 5 | 1 | 5 |
+| Offline OCR after | 5 | 0 | 6 |
+| Raw hosted fields before | 9 | 1 | 1 |
+| Raw hosted fields after | 9 | 0 | 2 |
+
+Both used the same PNG pixels and catalog matcher without barcode or reference hints. Exact means the first concrete suggestion matched a pinned catalog ID. It does not verify volume, batch or vintage. Conflicts, missing suggestions, brand and family hints count as uncertain. Bulleit Barrel Strength had no assigned ID and is excluded from both denominators. The two Jack Daniel’s photos share an ID. The same cases informed and tested the fixes, so these are regression results.
+
+| Photo | Offline after | Raw hosted after |
+| --- | --- | --- |
+| Bulleit Bourbon | Exact | Exact |
+| Jack Daniel’s Old No. 7, two crops | Both uncertain | Both exact |
+| Maker’s Mark 46 | Exact | Uncertain |
+| Rebel 100 | Exact | Exact |
+| Wild Turkey Bourbon | Uncertain | Exact |
+| Pendleton | Uncertain | Exact |
+| WhistlePig PiggyBack | Uncertain | Uncertain |
+| Talisker Port Ruighe | Exact | Exact |
+| Glenfarclas 12 | Uncertain | Exact |
+| Balvenie DoubleWood 12 | Exact | Exact |
+
+The tighter Jack Daniel’s crop produced a false offline match to Sour Mash Bourbon (2687). Generic process words no longer suffice and a numbered release needs its number. On Maker’s Mark 46, the hosted transcription included 46 and a conflicting 45% ABV. The matcher previously substituted ordinary Maker’s Mark (2323). It now withholds the incompatible expression. No lower-ranked suggestions appeared on the 11 assigned cases.
+
+Run `node ops/gemma-benchmark.js /path/to/reviewed-images --offline-crops` after the gift build. The [crop list](ops/gemma-crops.json) specifies left, top, width and height. JPEG filenames are product codes plus .jpg. The [US](docs/recognition-us.json) and [Scotch](docs/recognition-scotch.json) manifests pin sources, SHA-256 and reference IDs. Original images by [Open Food Facts contributors](https://world.openfoodfacts.org/data), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), database ODbL. Only manually inspected label rectangles were re-encoded. No images, transcripts or provider replies are committed. The expanded mode is offline only. The [scorer](ops/photo-score.js) measures raw fields separately from the trust decision.
+
+The 13 calls reported 96.9636 Neurons, including the control. Adding the prior four calls and the operator's 22.21 reading gives an estimated 149.20 of 10,000 assuming no concurrent use. This is not a refreshed account reading. Workers Free only, no paid route or deployment.
+
 ## Live diagnostic comparison after d3bc17f
 
 This entry supersedes the earlier connection and pending photo status. The connected Cloudflare account listed the configured model. The standalone Node credentials remained unset. The operator reported 22.21 of 10,000 Neurons used on Workers Free. Four direct Workers AI calls reported 30.0273 Neurons in aggregate, giving an estimated 52.24 used if there was no concurrent usage. A refreshed account total was unavailable. No paid route, production changes, credentials or customer images were involved.
@@ -40,7 +76,7 @@ node ops/gemma-benchmark.js --synthetic-suite
 node ops/gemma-benchmark.js /path/to/reviewed-images
 ```
 
-The only accepted inputs are unmodified JPEGs named `0080686005018.jpg` and `0080686016816.jpg` from [the pinned manifest](docs/recognition-us.json). Each input must match SHA-256. The manually inspected rectangles in pixel coordinates (left, top, width, height) are Jim Beam Devil's Cut (25, 208, 135, 151) and Knob Creek Single Barrel Reserve (3, 133, 176, 225). Both avoid people and surroundings. Original images by [Open Food Facts contributors](https://world.openfoodfacts.org/data), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), database ODbL. The study crops labels locally. The contributor license does not resolve third-party artwork rights. Confirm permission for external processing before each crop or stop. No images committed.
+For the original live CLI photo mode the only accepted inputs are unmodified JPEGs named `0080686005018.jpg` and `0080686016816.jpg` from [the pinned manifest](docs/recognition-us.json). Each input must match SHA-256. The manually inspected rectangles in pixel coordinates (left, top, width, height) are Jim Beam Devil's Cut (25, 208, 135, 151) and Knob Creek Single Barrel Reserve (3, 133, 176, 225). Both avoid people and surroundings. Original images by [Open Food Facts contributors](https://world.openfoodfacts.org/data), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), database ODbL. The study crops labels locally. The contributor license does not resolve third-party artwork rights. Confirm permission for external processing before each crop or stop. No images committed.
 
 ## Live steps for the authorized operator
 

@@ -8,6 +8,17 @@ import { indexPrices } from "./intelligence/listings.js";
 import { readFacts, labelCorrections } from "./label-facts.js";
 import { reference } from "./reference.js";
 const lookup = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
+for (const label of [
+  "SOUR MASH",
+  "JACK OLD BRAND SOUR MASH",
+  "Maker's Mark 46 French Oaked 45% ABV",
+]) {
+  assert.ok(lookup({}, label).candidates.every((c) => c.brandOnly || c.family));
+}
+assert.equal(
+  lookup({}, "Maker's Mark 46 French Oaked 47% ABV").candidates[0]?.id,
+  "2324",
+);
 assert.deepEqual(
   readFacts(
     "BATCH NO.\nC923\nRELEASE YEAR:\n2023\nAGED 12\nYEARS\nProof: 133.2\n66.6% ABV",
