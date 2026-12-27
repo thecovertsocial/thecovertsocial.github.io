@@ -228,7 +228,12 @@ export function createRecognizer(rows) {
     ) {
       const parts = words(found[0].row.brand);
       const i = query.indexOf(parts.join(""));
-      if (i >= 0 && parts.length > 1 && parts.every((w) => w.length >= 3)) {
+      if (
+        i >= 0 &&
+        parts.length > 1 &&
+        parts.every((w) => w.length >= 3) &&
+        !parts.every((w) => query.includes(w))
+      ) {
         query.splice(i, 1, ...parts);
         expanded = true;
       }

@@ -8,6 +8,13 @@ import { indexPrices } from "./intelligence/listings.js";
 import { readFacts } from "./label-facts.js";
 import { reference } from "./reference.js";
 const lookup = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
+assert.equal(
+  lookup(
+    {},
+    "Maker's Mark Kentucky Straight Bourbon Whisky\nMAKERSMARK DISTILLERY",
+  ).candidates[0]?.id,
+  "2323",
+);
 const familyReview = lookup({}, "KNOB\nCREEK\nSINGLE BARREL RESERVE\n120P1005")
   .candidates[0];
 assert.equal(familyReview.label, "Knob Creek · Single Barrel Reserve");
