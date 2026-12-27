@@ -25,6 +25,33 @@ const salient = (x) => !common.has(x) && x.length > 1 && !/^\d+$/.test(x);
 const personalRelease =
   /\b(private|pick|store|barrel proof|cask strength|single barrel|vintage|release|limited|batch\s*#?\s*\d+|edition|(?:19|20)\d\d)\b/i;
 const specific = (value) => new Set(words(value).filter(salient));
+// Reviewed producer links in the pinned catalog disambiguate generic styles.
+// Require the printed age and full expression. Never derive names from URLs.
+const expressions = new Map([
+  [
+    "https://www.thebalvenie.com/en-gb/our-whisky-collection/cask-finishes/doublewood-12/",
+    { age: "12", name: "DoubleWood", pattern: /\bdouble ?wood\b/ },
+  ],
+  [
+    "https://shop.us.thebalvenie.com/products/the-balvenie-caribbean-cask-14",
+    { age: "14", name: "Caribbean Cask", pattern: /\bcaribbean ?cask\b/ },
+  ],
+]);
+function printedExpression(r, query) {
+  const entry = expressions.get(r.source);
+  if (!entry || r.brand !== "The Balvenie" || r.age !== entry.age) return;
+  const text = query.join(" ");
+  if (
+    !query.includes("balvenie") ||
+    !query.includes(entry.age) ||
+    query.some((w) => /^\d{1,2}$/.test(w) && w !== entry.age) ||
+    /\b(single barrel|single cask|peated|batch|vintage|edition)\b/.test(text) ||
+    !entry.pattern.test(text) ||
+    [...expressions.values()].some((e) => e !== entry && e.pattern.test(text))
+  )
+    return;
+  return entry.name;
+}
 const differs = (a, b, tolerance = 0) =>
   a && b && Math.abs(Number(a) - Number(b)) > tolerance;
 const mismatched = (r, q) =>
@@ -268,7 +295,12 @@ export function createRecognizer(rows) {
           joined = phrase.length >= 8 && have.has(phrase);
         }
       }
+      const expression =
+        photo && !typed && !row.barcode && !row.edition && !row.year
+          ? printedExpression(r, query)
+          : undefined;
       const score =
+        (expression ? 24 : 0) +
         (joined ? 18 : 0) +
         quality +
         6 * hits.length -
@@ -281,6 +313,8 @@ export function createRecognizer(rows) {
         ((q.abv && r.abv) || (q.proof && r.proof) ? 10 : 0) +
         (r.edition ? (explicitYear ? 12 : -8) : 0);
       const c = candidate(r, { ...row, name: typed }, false);
+      if (expression)
+        c.label = r.brand + " · " + expression + " · " + r.age + " Year";
       c.strong = false;
       c.confidence = "Review";
       if (

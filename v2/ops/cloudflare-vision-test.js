@@ -53,9 +53,21 @@ export async function checkCloudflare(recognize, trial) {
       result: { model: id, choices },
     });
   const calls = [];
+  const quota = () => ({
+    account,
+    model,
+    plan: "Workers Free",
+    paidRoute: false,
+    dailyLimit: 10000,
+    used: 32,
+    checkedAt: Date.now(),
+  });
   const fixture = {
     account,
-    freePlanVerified: true,
+    readQuota: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      return quota();
+    },
     termsVerified: true,
     recognize,
     find,
@@ -67,7 +79,7 @@ export async function checkCloudflare(recognize, trial) {
   const blocked = { review: true, candidates: [], observations: {} };
   for (const gate of [
     "termsVerified",
-    "freePlanVerified",
+    "readQuota",
     "account",
     "authorizedFetch",
   ]) {
@@ -75,6 +87,29 @@ export async function checkCloudflare(recognize, trial) {
     assert.deepEqual(await disabled.read(input), blocked);
   }
   const study = cloudflareStudy(fixture);
+  for (const change of [
+    { plan: "Workers Paid" },
+    { paidRoute: true },
+    { model: "other" },
+    { account: "other" },
+    { dailyLimit: 20000 },
+    { used: 10000 },
+    { used: 9901 },
+    { used: undefined },
+    { used: -1 },
+    { checkedAt: Date.now() - 300001 },
+    { checkedAt: Date.now() + 60000 },
+  ]) {
+    const refused = cloudflareStudy({
+      ...fixture,
+      readQuota: () => ({ ...quota(), ...change }),
+    });
+    assert.deepEqual(await refused.read(input), blocked);
+  }
+  const stopped = cloudflareStudy(fixture);
+  const checking = stopped.read(input);
+  stopped.stop();
+  assert.deepEqual(await checking, blocked);
   for (const gate of ["consent", "rightsCleared", "labelOnly"])
     assert.deepEqual(await study.read({ ...input, [gate]: false }), blocked);
   for (const bytes of [
@@ -127,6 +162,19 @@ export async function checkCloudflare(recognize, trial) {
   await study.read(input);
   assert.deepEqual(await study.read(input), blocked);
   assert.equal(calls.length, 3);
+  let sent = 0;
+  const snapshot = quota();
+  const reused = cloudflareStudy({
+    ...fixture,
+    readQuota: () => snapshot,
+    authorizedFetch: () => {
+      sent++;
+      return reply();
+    },
+  });
+  assert((await reused.read(input)).candidates.length);
+  assert.deepEqual(await reused.read(input), blocked);
+  assert.equal(sent, 1);
 
   for (const failure of [
     ...[5016, 5035, 3036, 3040, 3007].map(
@@ -177,6 +225,7 @@ export async function checkCloudflare(recognize, trial) {
   let signal;
   const slow = cloudflareStudy({
     ...fixture,
+    readQuota: quota,
     authorizedFetch: (_, options) => {
       signal = options.signal;
       return pending.promise;

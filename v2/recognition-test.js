@@ -8,6 +8,28 @@ import { indexPrices } from "./intelligence/listings.js";
 import { readFacts } from "./label-facts.js";
 import { reference } from "./reference.js";
 const lookup = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
+for (const [name, id] of [
+  ["THE BALVENIE DOUBLEWOOD 12", "10398"],
+  ["THE BALVENIE DOUBLE WOOD 12 YEARS", "10398"],
+  ["The Balvenie Caribbean Cask 14", "10400"],
+]) {
+  const first = lookup({}, name).candidates[0];
+  assert.equal(first.id, id);
+  assert.match(first.label, /DoubleWood|Caribbean Cask/);
+  assert.equal(first.strong, false);
+}
+for (const text of [
+  "Doublewood 12",
+  "Balvenie DoubleWood",
+  "The Balvenie Doublewood 12 17",
+  "The Balvenie DoubleWood 12 100 proof",
+  "The Balvenie Doublewood 12 Caribbean Cask",
+  "The Balvenie DoubleWood 12 Single Barrel",
+]) {
+  assert(
+    !lookup({}, text).candidates.some((c) => c.label.includes("DoubleWood")),
+  );
+}
 for (const [phrase, id] of [
   ["DEVIL'SCUT", "2301"],
   ["DISTILLER’SCUT", "2303"],

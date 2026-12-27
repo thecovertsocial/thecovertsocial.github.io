@@ -4,6 +4,28 @@ import { labelExperiment } from "../intelligence/vision-experiment.js";
 import { labelStudyConfig } from "../intelligence/label-study.js";
 
 const model = "@cf/google/gemma-4-26b-a4b-it";
+// A trusted operator supplies a fresh account snapshot for each attempt.
+// This is a stop condition, not a prediction of image token consumption.
+function admit(snapshot, account, previous, now) {
+  const checked = snapshot?.checkedAt;
+  if (
+    !Number.isSafeInteger(checked) ||
+    checked <= previous ||
+    checked > now ||
+    now - checked > 300000 ||
+    Math.floor(checked / 86400000) !== Math.floor(now / 86400000) ||
+    snapshot.account !== account ||
+    snapshot.plan !== "Workers Free" ||
+    snapshot.paidRoute !== false ||
+    snapshot.model !== model ||
+    snapshot.dailyLimit !== 10000 ||
+    !Number.isFinite(snapshot.used) ||
+    snapshot.used < 0 ||
+    snapshot.used > snapshot.dailyLimit - 100
+  )
+    throw Error("Free allocation unverified");
+  return checked;
+}
 const fields = labelStudyConfig.responseSchema
   .toJSON()
   .required.filter((key) => !["evidence", "ambiguous"].includes(key));
@@ -67,19 +89,20 @@ async function readReply(response) {
 export function cloudflareStudy({
   account,
   authorizedFetch,
-  freePlanVerified,
+  readQuota,
   termsVerified,
   recognize,
   find,
 }) {
   const controller = new AbortController();
+  let lastCheck = 0;
   const study = labelExperiment({
     recognize,
     find,
     async generate({ instruction, png }) {
       // These are operator checks on an isolated test host, never client options.
       if (
-        freePlanVerified !== true ||
+        typeof readQuota !== "function" ||
         termsVerified !== true ||
         typeof account !== "string" ||
         !/^[a-f0-9]{32}$/.test(account) ||
@@ -116,6 +139,13 @@ export function cloudflareStudy({
         account +
         "/ai/run/" +
         model;
+      lastCheck = admit(
+        await readQuota(account, signal),
+        account,
+        lastCheck,
+        Date.now(),
+      );
+      signal.throwIfAborted();
       const response = await authorizedFetch(url, {
         method: "POST",
         redirect: "error",
@@ -126,6 +156,7 @@ export function cloudflareStudy({
         body,
       });
       const reply = await readReply(response);
+      lastCheck = Date.now();
       signal.throwIfAborted();
       return reply;
     },
