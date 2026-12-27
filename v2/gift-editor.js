@@ -1,3 +1,4 @@
+import approvals from "./intelligence/approvals.json" with { type: "json" };
 import { reference } from "./reference.js";
 import { sameCode } from "./providers.js";
 import { fields, fill, compatibleListing } from "./intelligence/fill.js";
@@ -334,6 +335,43 @@ export function attachCatalog(form, fresh, prices) {
       for (const k of ["name", ...fields, "source"]) set(k, exact[k]);
       note("Matched a checked barcode. Confirm the label and size.");
       prices();
+    }
+    if (!photoText && fresh && !name && !exact && barcode) {
+      const label = approvals.find((x) => sameCode(x.barcode, barcode));
+      if (label && !fields.some((k) => input(k).value)) {
+        note(
+          "Possible match from a label approval. Check the physical bottle before using the name.",
+        );
+        const attribution =
+          "COLA Cloud LLC · TTB " +
+          label.approval +
+          " · " +
+          label.date +
+          " · CC BY 4.0";
+        const a = element("a", "Dataset");
+        a.href =
+          "https://huggingface.co/datasets/cola-cloud/whiskey-beer-and-california-wine-label-metadata";
+        const license = element("a", "CC BY 4.0");
+        license.href = "https://creativecommons.org/licenses/by/4.0/";
+        for (const link of [a, license]) {
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        }
+        box.append(
+          button(label.name, () => {
+            if (!sameCode(input("barcode").value, label.barcode)) return;
+            set("name", label.name);
+            set("brand", label.brand);
+            set("source", attribution);
+            note("Name confirmed. Check size and strength on the bottle.");
+            prices();
+          }),
+          element("small", attribution + " · adapted from approval data"),
+          a,
+          " · ",
+          license,
+        );
+      }
     }
     if (!photoText && entry().name.length < 3) return;
     const ticket = (job = crypto.randomUUID());

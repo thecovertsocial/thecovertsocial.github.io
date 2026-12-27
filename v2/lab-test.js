@@ -56,6 +56,20 @@ try {
     .evaluate((e) => e.scrollIntoView({ block: "start" }));
   await capture("market");
   await act("close");
+  await act("Add bottle");
+  await p.fill("#editor [name=barcode]", "858029007353");
+  assert.equal(await p.locator("#label-help button").count(), 0);
+  await p.fill("#editor [name=barcode]", "610854013356");
+  const label = p.getByRole("button", {
+    name: "Springbank Manzanilla Cask Matured",
+  });
+  await label.waitFor();
+  assert.equal(await p.inputValue("#editor [name=name]"), "");
+  await label.click();
+  assert.equal(await p.inputValue("#editor [name=brand]"), "Springbank");
+  for (const k of ["size", "age", "proof", "abv", "value"])
+    assert.equal(await p.inputValue("#editor [name=" + k + "]"), "");
+  await act("close");
   const assets = () =>
     p.evaluate(
       async () =>

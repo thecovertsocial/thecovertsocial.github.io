@@ -1538,6 +1538,8 @@ async function act(key) {
       "dismissResearch",
       "retryResearch",
       "onlineResearch",
+      "priceWatch",
+      "stopPriceWatch",
     ].includes(a)
   ) {
     if (!canResearch()) throw Error("Reconnect to your own collection first.");

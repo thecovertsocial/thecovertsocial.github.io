@@ -110,6 +110,11 @@ async function read(url, maxSize = 1500000) {
     type: r.headers.get("content-type")?.split(";")[0],
   };
 }
+export async function retailResearch(code, readURL = read) {
+  const response = await readURL(priceURL(code));
+  if (!response) throw Error("Retail provider unavailable");
+  return observations(JSON.parse(response.bytes), code);
+}
 export async function publicResearch(code, readURL = read) {
   const ids = equivalentCodes(code);
   const lookup = async () => {

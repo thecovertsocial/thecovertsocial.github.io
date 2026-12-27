@@ -1,3 +1,4 @@
+import { checkedSKU } from "./market.js";
 import {
   Sparkles,
   ScanSearch,
@@ -224,6 +225,14 @@ export function intelligenceUI({
   ${references(info, row)}
   ${(info.observations || []).map((q) => `<div class="ci-option"><b>$${Number(q.amount).toFixed(2)} · ${esc(q.kind)}</b><p>${esc(q.date)} · ${esc(q.source)} · Low confidence for current value</p><p>Your estimate stays unchanged.</p></div>`).join("")}
   <div class="actions">${btn("edit:" + i, "Edit manually")}${waiting ? btn("updateResearch:" + i, "Refresh", RotateCw) : btn("retryResearch:" + i, "Research again", RotateCw)}${waiting || info.status === "review" ? btn("dismissResearch:" + i, "Set aside") : ""}</div>
+  ${
+    !researchOnly && checkedSKU(row)
+      ? `<section class="ci-option"><h3>Daily retail checks</h3><p>While this private server runs, send only the barcode to Open Prices once a day, including after sign-out. Checks can retry on failure. Changes to the bottle identity cancel them. Your estimate stays unchanged.</p>
+  ${info.watch?.checked ? `<p>Last successful check · ${esc(new Date(info.watch.checked).toLocaleString())}</p>${info.watch.observations.map((q) => `<p><b>USD ${Number(q.amount).toFixed(2)} · ${esc(q.kind)}</b><br>${esc(q.date)} · ${esc(q.source)} ${q.url ? `<a href="${esc(safeURL(q.url))}" target="_blank" rel="noreferrer">Source</a>` : ""}</p>`).join("") || "<p>No matching retail prices.</p>"}` : ""}
+  ${info.watch?.failed ? "<p>Latest check failed. Retry scheduled.</p>" : ""}
+  ${info.watch ? btn("stopPriceWatch:" + i, "Stop daily checks") : btn("priceWatch:" + i, "Enable daily checks")}</section>`
+      : ""
+  }
   ${!researchOnly && row.barcode && !waiting ? `<p>Optional background lookup sends only this barcode to Open Food Facts and Open Prices. Verify photos and prices before use.</p>${btn("onlineResearch:" + i, "Check public sources", ScanSearch)}` : ""}
   ${attribution}</section>`,
     );
@@ -251,6 +260,8 @@ export function intelligenceUI({
       dismissResearch: "dismiss",
       retryResearch: "retry",
       onlineResearch: "online",
+      priceWatch: "watch",
+      stopPriceWatch: "unwatch",
     }[a];
     const request = {
       owner: state().owner,
@@ -275,6 +286,7 @@ export function intelligenceUI({
       toast("Match confirmed. Existing details kept.");
       return;
     }
+    if (kind === "watch" || kind === "unwatch") return inspect(i);
     if (kind === "dismiss") return toast("Research set aside");
     return hub();
   }
