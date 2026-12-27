@@ -47,6 +47,26 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node --import ./test-diagnostics.js gallery-test.js
         if: ${{ !cancelled() }}
+  webkit:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/covert-social-v2.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node_modules/.bin/playwright install --with-deps webkit
+      - name: Mobile WebKit scanner and market cards on loopback
+        run: |
+          npm run build:lab
+          node serve-lab.js &
+          web=$!
+          trap 'kill "$web"' EXIT
+          node --import ./test-diagnostics.js lab-test.js --webkit
   firebase:
     if: github.event.repository.private == false
     runs-on: ubuntu-latest

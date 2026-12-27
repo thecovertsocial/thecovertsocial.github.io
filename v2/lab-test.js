@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { readdirSync, readFileSync } from "node:fs";
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
-});
+const useWebKit = process.argv.includes("--webkit");
+const browser = useWebKit
+  ? await webkit.launch()
+  : await chromium.launch({
+      executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+    });
 try {
   const p = await browser.newPage({
     viewport: { width: 375, height: 812 },
@@ -12,7 +15,7 @@ try {
   });
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.name));
-  p.setDefaultTimeout(16000);
+  p.setDefaultTimeout(30000);
   await p.context().route("**/*", (r) => {
     if (
       new URL(r.request().url()).origin === "http://127.0.0.1:3000" &&
