@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import { PNG } from "pngjs";
+import { crc32, gunzipSync } from "node:zlib";
+import { verifyFeeds } from "../intelligence/feeds.js";
+import { indexPrices } from "../intelligence/listings.js";
+import { cloudflareStudy } from "./cloudflare-vision.js";
+
+export async function checkCloudflare(recognize, trial) {
+  const find = indexPrices(JSON.parse(gunzipSync(verifyFeeds())).prices);
+  const model = "@cf/google/gemma-4-26b-a4b-it";
+  const account = "a".repeat(32);
+  const crop = PNG.sync.write({
+    width: 48,
+    height: 26,
+    data: Buffer.alloc(48 * 26 * 4, 255),
+  });
+  const encode = (b) => "data:image/png;base64," + b.toString("base64");
+  const text = Buffer.from("tEXtComment\0private-marker");
+  const chunk = Buffer.alloc(text.length + 8);
+  chunk.writeUInt32BE(text.length - 4);
+  text.copy(chunk, 4);
+  chunk.writeUInt32BE(crc32(text), text.length + 4);
+  const tagged = Buffer.concat([
+    crop.subarray(0, 33),
+    chunk,
+    crop.subarray(33),
+  ]);
+  assert.equal(PNG.sync.read(tagged).width, 48);
+  const input = {
+    labelOnly: true,
+    rightsCleared: true,
+    consent: true,
+    canvas: {
+      width: 48,
+      height: 26,
+      toDataURL: () => encode(tagged),
+    },
+    transcript: trial.evidence.join(" "),
+    owner: "private-marker",
+  };
+  const choice = {
+    finish_reason: "stop",
+    message: {
+      role: "assistant",
+      refusal: null,
+      content: JSON.stringify(trial),
+    },
+  };
+  const reply = (choices = [choice], id = model) =>
+    Response.json({
+      success: true,
+      errors: [],
+      result: { model: id, choices },
+    });
+  const calls = [];
+  const fixture = {
+    account,
+    freePlanVerified: true,
+    termsVerified: true,
+    recognize,
+    find,
+    async authorizedFetch(url, init) {
+      calls.push({ url, init });
+      return reply();
+    },
+  };
+  const blocked = { review: true, candidates: [], observations: {} };
+  for (const gate of [
+    "termsVerified",
+    "freePlanVerified",
+    "account",
+    "authorizedFetch",
+  ]) {
+    const disabled = cloudflareStudy({ ...fixture, [gate]: undefined });
+    assert.deepEqual(await disabled.read(input), blocked);
+  }
+  const study = cloudflareStudy(fixture);
+  for (const gate of ["consent", "rightsCleared", "labelOnly"])
+    assert.deepEqual(await study.read({ ...input, [gate]: false }), blocked);
+  for (const bytes of [
+    Buffer.from("invalid"),
+    Buffer.concat([crop, Buffer.from("private-marker")]),
+    Buffer.alloc(1_500_001),
+    PNG.sync.write({ width: 1101, height: 1, data: Buffer.alloc(4404) }),
+  ]) {
+    const invalid = cloudflareStudy(fixture);
+    assert.deepEqual(
+      await invalid.read({
+        ...input,
+        canvas: { ...input.canvas, toDataURL: () => encode(bytes) },
+      }),
+      blocked,
+    );
+  }
+  assert.equal(calls.length, 0);
+  const result = await study.read(input);
+  assert(result.review && result.candidates.length);
+  assert.equal(result.matchedLabel, "Buffalo Trace Bourbon");
+  const { url, init } = calls[0];
+  assert.equal(
+    url,
+    "https://api.cloudflare.com/client/v4/accounts/" +
+      account +
+      "/ai/run/" +
+      model,
+  );
+  assert.equal(init.redirect, "error");
+  assert.equal(init.method, "POST");
+  assert(!/private-marker|Buffalo Trace|agreement|gateway/i.test(init.body));
+  const request = JSON.parse(init.body);
+  assert.deepEqual(Object.keys(request).sort(), [
+    "chat_template_kwargs",
+    "max_tokens",
+    "messages",
+    "response_format",
+    "stream",
+    "temperature",
+  ]);
+  assert.equal(request.messages.length, 1);
+  assert.equal(request.messages[0].content.length, 2);
+  assert.equal(request.messages[0].content[1].image_url.url, encode(crop));
+  assert.equal(request.chat_template_kwargs.enable_thinking, false);
+  assert.deepEqual(
+    await study.read({ ...input, transcript: "Something else" }),
+    blocked,
+  );
+  await study.read(input);
+  assert.deepEqual(await study.read(input), blocked);
+  assert.equal(calls.length, 3);
+
+  for (const failure of [
+    ...[5016, 5035, 3036, 3040, 3007].map(
+      (code) => () =>
+        Response.json(
+          { success: false, errors: [{ code }] },
+          { status: code === 3007 ? 408 : code >= 5000 ? 403 : 429 },
+        ),
+    ),
+    () => {
+      throw Error("private-marker");
+    },
+    () => Response.json({ success: false, errors: [{ code: 3036 }] }),
+    () =>
+      new Response("malformed", {
+        headers: { "content-type": "application/json" },
+      }),
+    () => reply([choice], "other"),
+    () => reply([choice, choice]),
+    () => reply([{ ...choice, finish_reason: "length" }]),
+    () =>
+      reply([
+        { ...choice, message: { ...choice.message, refusal: "declined" } },
+      ]),
+    () =>
+      reply([{ ...choice, message: { ...choice.message, tool_calls: [{}] } }]),
+    () =>
+      reply([
+        {
+          ...choice,
+          message: { ...choice.message, content: "x".repeat(40000) },
+        },
+      ]),
+  ]) {
+    let attempts = 0;
+    const failed = cloudflareStudy({
+      ...fixture,
+      authorizedFetch: () => {
+        attempts++;
+        return failure();
+      },
+    });
+    assert.deepEqual(await failed.read(input), blocked);
+    assert.deepEqual(await failed.read(input), blocked);
+    assert.equal(attempts, 1);
+  }
+  const pending = Promise.withResolvers();
+  let signal;
+  const slow = cloudflareStudy({
+    ...fixture,
+    authorizedFetch: (_, options) => {
+      signal = options.signal;
+      return pending.promise;
+    },
+  });
+  const waiting = slow.read(input);
+  assert.deepEqual(await slow.read(input), blocked);
+  slow.stop();
+  assert(signal.aborted);
+  pending.resolve(reply());
+  assert.deepEqual(await waiting, blocked);
+  assert.deepEqual(await slow.read(input), blocked);
+  console.log(
+    "PASS Workers AI Gemma REST fixtures, pixel-only request, consent, cancellation, evidence and quota gates. Zero live calls.",
+  );
+}

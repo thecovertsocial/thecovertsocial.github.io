@@ -115,7 +115,10 @@ try {
   timer = setInterval(() => (peak = Math.max(peak, usage())), 100);
   for (const row of sample) {
     assert(/^\d{8,14}$/.test(row.code));
-    const bytes = readFileSync(resolve(dir, row.code + ".jpg"));
+    const file = row.name ?? row.code + ".jpg";
+    assert(/^\d{8,14}(?:-(?:front_[a-z_]+|\d+))?\.jpg$/.test(file));
+    assert.equal(file.split(/[.-]/)[0], row.code);
+    const bytes = readFileSync(resolve(dir, file));
     assert.equal(createHash("sha256").update(bytes).digest("hex"), row.sha256);
     const { ms, options } = await p.evaluate(
       ([photo, mode]) => window.scan(photo, mode),

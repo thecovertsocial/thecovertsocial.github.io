@@ -15,7 +15,7 @@ import {initializeApp} from "firebase/app";
 import {getAI,GoogleAIBackend,getGenerativeModel} from "firebase/ai";
 import {CustomProvider,initializeAppCheck} from "firebase/app-check";
 import {labelStudyConfig} from "./intelligence/label-study.js";
-import {labelExperiment} from "./intelligence/vision-experiment.js";
+import {firebaseReader,labelExperiment} from "./intelligence/vision-experiment.js";
 import {createRecognizer} from "./intelligence/recognition.js";
 import {indexPrices} from "./intelligence/listings.js";
 window.setup=({rows,prices})=>{
@@ -28,7 +28,7 @@ window.setup=({rows,prices})=>{
   const ai=getAI(app,{backend:new GoogleAIBackend(),useLimitedUseAppCheckTokens:true});
   const model=getGenerativeModel(ai,{model:"gemini-3.5-flash-lite",generationConfig:labelStudyConfig});
   const study=labelExperiment({recognize:createRecognizer(rows),find:indexPrices(prices),
-      generate:parts=>model.generateContent(parts,{timeout:4000})});
+      generate:firebaseReader(model)});
   const source=document.createElement("canvas");
   source.width=680;source.height=340;
   const ctx=source.getContext("2d");

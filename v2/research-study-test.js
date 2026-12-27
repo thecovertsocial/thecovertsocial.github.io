@@ -5,6 +5,7 @@ import { createRecognizer } from "./intelligence/recognition.js";
 import { labelStudyConfig, reviewLabel } from "./intelligence/label-study.js";
 import { auctionStudy } from "./intelligence/auction-study.js";
 import { reference } from "./reference.js";
+import { checkCloudflare } from "./ops/cloudflare-vision-test.js";
 const recognize = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
 assert.equal(labelStudyConfig.responseSchema.toJSON().required.length, 10);
 const values = {
@@ -23,6 +24,7 @@ const trial = {
   evidence: Object.values(values).filter(Boolean),
 };
 const text = trial.evidence.join("\n");
+await checkCloudflare(recognize, trial);
 const review = (extra = {}, ocr = text) =>
   reviewLabel(JSON.stringify({ ...trial, ...extra }), ocr, recognize);
 assert(review().candidates.length);

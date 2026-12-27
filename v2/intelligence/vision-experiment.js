@@ -3,6 +3,24 @@
 import { labelInstruction, reviewLabel } from "./label-study.js";
 import { printedListing } from "./label-reference.js";
 
+export function firebaseReader(model) {
+  return async ({ instruction, png }) => {
+    const { response } = await model.generateContent(
+      [
+        { text: instruction },
+        { inlineData: { mimeType: "image/png", data: png } },
+      ],
+      { timeout: 4000 },
+    );
+    if (
+      response.candidates?.length !== 1 ||
+      response.candidates[0].finishReason !== "STOP"
+    )
+      throw Error("Incomplete label");
+    return response.text();
+  };
+}
+
 export function labelExperiment({ generate, recognize, find }) {
   let remaining = 3,
     busy = false,
@@ -40,21 +58,12 @@ export function labelExperiment({ generate, recognize, find }) {
         )
           return withheld();
         remaining--;
-        const result = await generate([
-          { text: labelInstruction },
-          { inlineData: { mimeType: "image/png", data: image.split(",")[1] } },
-        ]);
-        if (
-          token !== generation ||
-          result.response.candidates?.length !== 1 ||
-          result.response.candidates[0].finishReason !== "STOP"
-        )
-          return withheld();
-        const review = reviewLabel(
-          result.response.text(),
-          transcript,
-          recognize,
-        );
+        const response = await generate({
+          instruction: labelInstruction,
+          png: image.split(",")[1],
+        });
+        if (token !== generation) return withheld();
+        const review = reviewLabel(response, transcript, recognize);
         const seen = review.observations;
         // Keep the identity check local and independent of any provider's
         // confidence or price. Never return a valuation or a write patch.

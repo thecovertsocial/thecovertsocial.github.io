@@ -1,0 +1,140 @@
+// Server-side study only. No implicit network, token lookup or account setup.
+import { PNG } from "pngjs";
+import { labelExperiment } from "../intelligence/vision-experiment.js";
+import { labelStudyConfig } from "../intelligence/label-study.js";
+
+const model = "@cf/google/gemma-4-26b-a4b-it";
+const fields = labelStudyConfig.responseSchema
+  .toJSON()
+  .required.filter((key) => !["evidence", "ambiguous"].includes(key));
+
+function cropURL(png) {
+  const bytes = Buffer.from(png, "base64");
+  if (
+    bytes.subarray(0, 16).toString("hex") !==
+      "89504e470d0a1a0a0000000d49484452" ||
+    [16, 20].some(
+      (offset) =>
+        !bytes.readUInt32BE(offset) || bytes.readUInt32BE(offset) > 1100,
+    )
+  )
+    throw Error("Invalid crop");
+  // Re-encode pixels only. Reject trailing data and discard ancillary chunks.
+  const { width, height, data } = PNG.sync.read(bytes);
+  const pixels = PNG.sync.write({ width, height, data });
+  if (pixels.length > 1_500_000) throw Error("Crop too large");
+  return "data:image/png;base64," + pixels.toString("base64");
+}
+
+async function readReply(response) {
+  if (
+    response.status !== 200 ||
+    response.redirected ||
+    !/^application\/json\b/i.test(response.headers.get("content-type") || "")
+  )
+    throw Error("Request declined");
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of response.body) {
+    length += chunk.length;
+    if (length > 32768) throw Error("Reply too large");
+    chunks.push(chunk);
+  }
+  const { success, errors, result } = JSON.parse(
+    Buffer.concat(chunks).toString("utf8"),
+  );
+  const choice = result?.choices?.[0],
+    message = choice?.message;
+  if (
+    success !== true ||
+    !Array.isArray(errors) ||
+    errors.length ||
+    result?.model !== model ||
+    !Array.isArray(result.choices) ||
+    result.choices.length !== 1 ||
+    choice?.finish_reason !== "stop" ||
+    message?.role !== "assistant" ||
+    message.refusal != null ||
+    message.tool_calls != null ||
+    message.function_call != null ||
+    typeof message.content !== "string" ||
+    message.content.length > 4096
+  )
+    throw Error("Invalid reply");
+  return message.content;
+}
+
+export function cloudflareStudy({
+  account,
+  authorizedFetch,
+  freePlanVerified,
+  termsVerified,
+  recognize,
+  find,
+}) {
+  const controller = new AbortController();
+  const study = labelExperiment({
+    recognize,
+    find,
+    async generate({ instruction, png }) {
+      // These are operator checks on an isolated test host, never client options.
+      if (
+        freePlanVerified !== true ||
+        termsVerified !== true ||
+        typeof account !== "string" ||
+        !/^[a-f0-9]{32}$/.test(account) ||
+        typeof authorizedFetch !== "function"
+      )
+        throw Error("Study disabled");
+      const text =
+        instruction +
+        " Return only one JSON object. Include " +
+        fields.join(", ") +
+        " as strings or null, and evidence and ambiguous as arrays of strings. No additional keys.";
+      const body = JSON.stringify({
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text },
+              { type: "image_url", image_url: { url: cropURL(png) } },
+            ],
+          },
+        ],
+        response_format: { type: "json_object" },
+        chat_template_kwargs: { enable_thinking: false },
+        max_tokens: 500,
+        temperature: 0,
+        stream: false,
+      });
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(12000),
+      ]);
+      const url =
+        "https://api.cloudflare.com/client/v4/accounts/" +
+        account +
+        "/ai/run/" +
+        model;
+      const response = await authorizedFetch(url, {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        credentials: "omit",
+        signal,
+        headers: { "content-type": "application/json" },
+        body,
+      });
+      const reply = await readReply(response);
+      signal.throwIfAborted();
+      return reply;
+    },
+  });
+  return {
+    read: study.read,
+    stop() {
+      study.stop();
+      controller.abort();
+    },
+  };
+}
