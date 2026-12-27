@@ -43,7 +43,7 @@ const script = (
     if(mode==="contrast"||mode==="combined")ctx.filter="contrast(140%)";
     if(mode==="crop"||mode==="combined")ctx.drawImage(img,.1*w,.22*h,w*.8,h*.64,0,0,w,h);
     else ctx.drawImage(img,0,0);
-    photo=c.toDataURL("image/png");
+    photo=mode==="editor"?c.toDataURL("image/jpeg",0.79):c.toDataURL("image/png");
    }
    const text=await reader(photo);
    const options=text.trim()?await query(text):[];

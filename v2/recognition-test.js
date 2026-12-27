@@ -346,3 +346,61 @@ for (const t of [
   "Royal\nron\nEXCEPTIONAL SMOOTHNESS",
 ])
   assert(!lookup({}, t).candidates.some((c) => !c.family && !c.brandOnly));
+
+// Alternatives must have distinguishing evidence, even within one family.
+for (const [text, id] of [
+  ["JIM BEAM DEVIL'SCUT", "2301"],
+  ["TALISKER PORT RUIGHE", "9719"],
+  ["KNOB CREEK SINGLE BARREL RESERVE", "family-2311"],
+  ["THE BALVENIE DOUBLEWOOD 12", "10398"],
+  ["MAKER'S MARK 46 FRENCH OAKED", "2324"],
+  ["BULLEIT BOURBON FRONTIER WHISKE BOURBON WHISKEY", "1960"],
+  ["BULLEIT BOURBON BARREL STRENGTH", "2026"],
+])
+  assert.deepEqual(
+    lookup({}, text).candidates.map((c) => c.id),
+    [id],
+    text,
+  );
+const competingStyles = lookup({}, "Talisker Storm Skye").candidates;
+assert.deepEqual(
+  new Set(competingStyles.map((c) => c.id)),
+  new Set(["9717", "9718"]),
+);
+assert(competingStyles.every((c) => !c.strong));
+const clipped = "REBE\n100\nKENTUCKY STRAIGHT\nBOURBON WHISKEY\n50%ALC/VOL";
+const recovered = lookup({}, clipped).candidates[0];
+assert.equal(recovered.id, "1886");
+assert(!recovered.strong);
+assert.deepEqual(Object.keys(recovered.fields), ["brand", "category"]);
+for (const label of [
+  clipped.replace("50%", "40%"),
+  clipped.replace("50%ALC/VOL", ""),
+  clipped.replace("100", "101"),
+  clipped.replace("BOURBON", "RYE"),
+  clipped.replace("REBE", "RE"),
+  clipped + "\n6 Years",
+  clipped + "\nCask Finish",
+  clipped + "\nBatch B523",
+  clipped + "\nMaker's Mark",
+  clipped + "\nSingle Barrel",
+  clipped + "\n80 proof",
+]) {
+  assert(!lookup({}, label).candidates.some((c) => c.id === "1886"), label);
+}
+for (const text of [
+  "Glenfarclas 12 Years Cask Strength",
+  "Glenfarclas 12 Years Barrel Strength",
+])
+  assert(
+    !lookup({}, text).candidates.some(
+      (c) => c.id === "10371" || c.id === "10372",
+    ),
+  );
+for (const [text, id] of [
+  ["Glenfarclas 12 Years Cask Strength Batch 4", "10372"],
+  ["Maker's Mark Cask Strength", "2325"],
+  ["Jim Beam Double Oak", "2300"],
+  ["Jim Beam Black", "2299"],
+])
+  assert.equal(lookup({}, text).candidates[0]?.id, id, text);

@@ -1,5 +1,9 @@
 # Covert Social development handoff
 
+## 2.1 · Alternative suggestions and synthetic controls
+
+[Replayed 31 licensed photos](REAL-PHOTOS.md) before and after changing expression ranking. For 22 assigned photos, both revised passes have eight exact first choices and zero wrong first choices. Incorrect lower-ranked suggestions fell from 12 to zero. [Gemma test modes](GEMMA-TRIAL.md) now use a case count and a separate Workers Free quota check. Four offline synthetic controls passed. The historical model ID remains unverified.
+
 ## 2.1 · Offline proof and age review
 
 Photo host access restored. [31-photo replay](REAL-PHOTOS.md) found seven exact and zero incorrect first-choice expressions on 22 assigned images, with 12 incorrect lower-ranked alternatives. Uncertain proof readings require explicit correction and confirmation. [Gemma diagnostics](GEMMA-TRIAL.md) now distinguish malformed and misplaced response IDs. No hosted inference. The original model mismatch remains unresolved.

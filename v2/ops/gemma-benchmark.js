@@ -13,10 +13,13 @@ import { labelCorrections } from "../label-facts.js";
 import { trial, localScore } from "./gemma-trial.js";
 import { gemmaModel, preflight } from "./cloudflare-preflight.js";
 const [dir, mode] = process.argv.slice(2);
-const syntheticOnly = dir === "--synthetic";
+const suite = dir === "--synthetic-suite";
+const syntheticOnly = suite || dir === "--synthetic";
 const live = mode === "--live";
 if (!dir || (mode && !live) || process.argv.length > 4)
-  throw Error("Expected --synthetic or photo directory and optional --live");
+  throw Error(
+    "Expected --synthetic, --synthetic-suite or photo directory and optional --live",
+  );
 const account = process.env.CLOUDFLARE_ACCOUNT_ID,
   token = process.env.CLOUDFLARE_API_TOKEN;
 delete process.env.CLOUDFLARE_API_TOKEN;
@@ -25,8 +28,15 @@ if (live && (!process.stdin.isTTY || !token || !account))
   throw Error(
     "Live mode requires interactive quota checks and secure credentials",
   );
+let catalogId;
 if (live) {
-  const report = await preflight({ account, token });
+  const report = await preflight({
+    account,
+    token,
+    onCatalogId(id) {
+      catalogId = id;
+    },
+  });
   if (report.model !== "listed")
     throw Error("Preflight failed. Run the read-only Cloudflare check.");
 }
@@ -59,6 +69,22 @@ const cases = [
     },
   },
 ];
+// Each additional control changes one printed detail of the same family.
+const selected = suite
+  ? [
+      cases[0],
+      ...[
+        ["proof", "120 proof"],
+        ["age", "12 years"],
+        ["batch", "Batch B524"],
+      ].map(([field, value]) => ({
+        id: "control-" + field,
+        expected: { ...cases[0].expected, [field]: value },
+      })),
+    ]
+  : syntheticOnly
+    ? [cases[0]]
+    : cases;
 const refs = JSON.parse(readFileSync("docs/recognition-us.json"));
 const recognize = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
 const bundle = await build({
@@ -106,7 +132,7 @@ try {
       r.request().url().startsWith(origin) ? r.continue() : r.abort(),
     );
   await page.goto(origin);
-  for (const item of syntheticOnly ? cases.slice(0, 1) : cases) {
+  for (const item of selected) {
     let src;
     if (item.code) {
       const bytes = readFileSync(join(dir, item.code + ".jpg"));
@@ -118,7 +144,7 @@ try {
       src = "data:image/jpeg;base64," + bytes.toString("base64");
     }
     const pixels = await page.evaluate(
-      async ({ src, crop }) => {
+      async ({ src, crop, expected }) => {
         const canvas = document.createElement("canvas");
         canvas.width = crop?.[2] || 660;
         canvas.height = crop?.[3] || 330;
@@ -134,11 +160,11 @@ try {
           ctx.fillStyle = "black";
           ctx.font = "bold 40px sans-serif";
           [
-            "Example Reserve",
-            "100 proof",
-            "8 years",
-            "Batch A124",
-            "Release 2024",
+            expected.brand + " " + expected.expression,
+            expected.proof,
+            expected.age,
+            expected.batch,
+            expected.releaseYear,
           ].forEach((line, i) => ctx.fillText(line, 20, 50 + i * 61));
         }
         const png = canvas.toDataURL("image/png");
@@ -150,7 +176,7 @@ try {
           text: await readBottle(png),
         };
       },
-      { src, crop: item.crop },
+      { src, crop: item.crop, expected: item.expected },
     );
     prepared.push({ ...item, ...pixels });
     console.log(item.id, "local", localScore(prepared.at(-1), recognize));
@@ -176,6 +202,8 @@ if (live) {
       account,
       token,
       request: fetch,
+      catalogId,
+      maxRequests: prepared.length,
       recognize,
       check: async (item) => {
         if (baseline) return baseline;
@@ -227,44 +255,53 @@ if (live) {
   console.log("Offline only. No hosted inference.");
   // Replay a known answer against actual local OCR, including the combined
   // name that can fail corroboration despite a perfect raw field score.
-  const smoke = prepared[0];
-  const { brand, expression, ...details } = smoke.expected;
-  const content = JSON.stringify({
-    ...smoke.expected,
-    size: null,
-    abv: null,
-    ambiguous: [],
-    evidence: [brand + " " + expression, ...Object.values(details)],
-  });
-  const replay = trial({
-    account: "0".repeat(32),
-    token: "fixture-only",
-    recognize,
-    check: () => ({
-      plan: "Workers Free",
-      paidRoute: false,
-      dailyLimit: 10000,
-      used: 0,
-      checkedAt: Date.now(),
-    }),
-    request: () =>
-      Response.json({
-        success: true,
-        errors: [],
-        result: {
-          model: gemmaModel,
-          choices: [
-            { finish_reason: "stop", message: { role: "assistant", content } },
-          ],
-        },
+  for (const smoke of prepared.filter((item) => !item.code)) {
+    const { brand, expression, ...details } = smoke.expected;
+    const content = JSON.stringify({
+      ...smoke.expected,
+      size: null,
+      abv: null,
+      ambiguous: [],
+      evidence: [brand + " " + expression, ...Object.values(details)],
+    });
+    const replay = trial({
+      account: "0".repeat(32),
+      token: "fixture-only",
+      recognize,
+      check: () => ({
+        plan: "Workers Free",
+        paidRoute: false,
+        dailyLimit: 10000,
+        used: 0,
+        checkedAt: Date.now(),
       }),
-  });
-  const result = await replay({ ...smoke, consent: true, rightsCleared: true });
-  console.log(
-    "Synthetic fixture against local OCR",
-    result.reviewStatus,
-    result.corroborated,
-  );
-  if (Object.values(result.corroborated).some((v) => v !== "hit"))
-    throw Error("Synthetic fixture failed local review");
+      request: () =>
+        Response.json({
+          success: true,
+          errors: [],
+          result: {
+            model: gemmaModel,
+            choices: [
+              {
+                finish_reason: "stop",
+                message: { role: "assistant", content },
+              },
+            ],
+          },
+        }),
+    });
+    const result = await replay({
+      ...smoke,
+      consent: true,
+      rightsCleared: true,
+    });
+    console.log(
+      smoke.id,
+      "Synthetic fixture against local OCR",
+      result.reviewStatus,
+      result.corroborated,
+    );
+    if (Object.values(result.corroborated).some((v) => v !== "hit"))
+      throw Error("Synthetic fixture failed local review");
+  }
 }

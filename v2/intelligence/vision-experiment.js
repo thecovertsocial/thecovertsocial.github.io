@@ -21,8 +21,16 @@ export function firebaseReader(model) {
   };
 }
 
-export function labelExperiment({ generate, recognize, find, onReject }) {
-  let remaining = 3,
+export function labelExperiment({
+  generate,
+  recognize,
+  find,
+  onReject,
+  maxRequests = 3,
+}) {
+  if (!Number.isSafeInteger(maxRequests) || maxRequests < 1)
+    throw Error("Invalid study size");
+  let remaining = maxRequests,
     busy = false,
     generation = 0;
   const withheld = () => ({ review: true, candidates: [], observations: {} });

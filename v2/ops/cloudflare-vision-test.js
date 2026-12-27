@@ -36,6 +36,20 @@ export async function checkCloudflare(recognize, trial) {
     assert.equal(report.inference, false);
     return { urls, report };
   };
+  let catalogId;
+  const catalog = await probe(
+    {
+      onCatalogId(id) {
+        catalogId = id;
+      },
+    },
+    [
+      { name: model + "-other", id: "other" },
+      { name: model, id: "private-catalog-marker" },
+    ],
+  );
+  assert.equal(catalogId, "private-catalog-marker");
+  assert(!JSON.stringify(catalog.report).includes(catalogId));
   const ok = await probe();
   assert.equal(ok.report.model, "listed");
   assert.deepEqual(ok.urls, [
@@ -241,6 +255,32 @@ export async function checkCloudflare(recognize, trial) {
   assert((await reused.read(input)).candidates.length);
   assert.deepEqual(await reused.read(input), blocked);
   assert.equal(sent, 3);
+  for (const maxRequests of [0, -1, 1.5, Infinity, NaN, "4"])
+    assert.throws(
+      () => cloudflareStudy({ ...fixture, maxRequests }),
+      /Invalid study size/,
+    );
+  for (const maxRequests of [1, 4]) {
+    let count = 0,
+      checks = 0;
+    const bounded = cloudflareStudy({
+      ...fixture,
+      maxRequests,
+      readQuota() {
+        checks++;
+        return quota();
+      },
+      authorizedFetch() {
+        count++;
+        return reply();
+      },
+    });
+    for (let i = 0; i < maxRequests; i++)
+      assert((await bounded.read(input)).candidates.length);
+    assert.deepEqual(await bounded.read(input), blocked);
+    assert.equal(count, maxRequests);
+    assert.equal(checks, maxRequests);
+  }
 
   for (const failure of [
     ...[5016, 5035, 3036, 3040, 3007].map(
@@ -310,6 +350,7 @@ export async function checkCloudflare(recognize, trial) {
   };
   let requests = 0;
   const options = {
+    catalogId,
     account,
     recognize,
     token: "test-secret",
@@ -341,6 +382,10 @@ export async function checkCloudflare(recognize, trial) {
     [
       () => new Response("private-marker", { status: 403 }),
       "HTTP 403 response headers",
+    ],
+    [
+      () => reply([choice], catalogId),
+      "HTTP 200 catalog ID instead of model name",
     ],
     [() => reply([choice], "private-marker"), "HTTP 200 model mismatch"],
     [

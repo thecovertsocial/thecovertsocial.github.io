@@ -47,7 +47,7 @@ function cropURL(png) {
 
 // Cloudflare's synchronous schema requires a string on the completion.
 // Classify alternate shapes without ever using them to authenticate a reply.
-function modelFailure({ result, model: outer }) {
+function modelFailure({ result, model: outer }, catalogId) {
   const id = result.model;
   if (id == null) {
     if (outer != null) return "model on envelope only";
@@ -62,10 +62,11 @@ function modelFailure({ result, model: outer }) {
   if (normalized === model) return "model formatting mismatch";
   if (normalized === model.slice(4)) return "model missing @cf prefix";
   if (normalized === model.split("/").at(-1)) return "model name only";
+  if (id === catalogId) return "catalog ID instead of model name";
   return "model mismatch";
 }
 
-async function readReply(response, stage) {
+async function readReply(response, stage, catalogId) {
   // Only fixed stage labels and the HTTP status may leave this parser.
   const http =
     Number.isInteger(response.status) &&
@@ -101,7 +102,7 @@ async function readReply(response, stage) {
   const choice = result.choices?.[0],
     message = choice?.message;
   if (result.model !== model) {
-    stage(http + " " + modelFailure(envelope));
+    stage(http + " " + modelFailure(envelope, catalogId));
     throw Error("Invalid model");
   }
   stage(http + " completion shape");
@@ -133,6 +134,8 @@ async function readReply(response, stage) {
 export function cloudflareStudy({
   account,
   authorizedFetch,
+  maxRequests,
+  catalogId,
   readQuota,
   termsVerified,
   scoreReply,
@@ -143,6 +146,7 @@ export function cloudflareStudy({
 }) {
   const controller = new AbortController();
   const study = labelExperiment({
+    maxRequests,
     recognize,
     find,
     onReject,
@@ -199,7 +203,7 @@ export function cloudflareStudy({
         headers: { "content-type": "application/json" },
         body,
       });
-      const reply = await readReply(response, stage);
+      const reply = await readReply(response, stage, catalogId);
       signal.throwIfAborted();
       // Optional offline scorer never forwards provider text to the app.
       stage("label JSON");

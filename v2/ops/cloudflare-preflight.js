@@ -3,7 +3,12 @@ import { pathToFileURL } from "node:url";
 
 export const gemmaModel = "@cf/google/gemma-4-26b-a4b-it";
 
-export async function preflight({ account, token, request = fetch }) {
+export async function preflight({
+  account,
+  token,
+  request = fetch,
+  onCatalogId,
+}) {
   const report = {
     token: "unchecked",
     account: "unset",
@@ -51,6 +56,9 @@ export async function preflight({ account, token, request = fetch }) {
   const entry =
     Array.isArray(list.result) &&
     list.result.find((r) => r?.name === gemmaModel);
+  // Only use the exact name's catalog ID for a private diagnostic comparison.
+  // Never print it, use it for routing or accept it as the completion model.
+  if (typeof entry?.id === "string" && entry.id.trim()) onCatalogId?.(entry.id);
   const vision =
     Array.isArray(entry?.properties) &&
     entry.properties.find((p) => p?.property_id === "vision");

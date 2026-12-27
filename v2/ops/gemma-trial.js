@@ -32,12 +32,22 @@ export function scoreFields(doc, expected) {
 
 // Both transports are explicitly injected. No model, headers or destination
 // can be selected through an image, response or catalog entry.
-export function trial({ account, token, request, check, recognize }) {
+export function trial({
+  account,
+  token,
+  request,
+  check,
+  recognize,
+  maxRequests,
+  catalogId,
+}) {
   if (!/^[a-f0-9]{32}$/.test(account || "") || !token || /\s/.test(token))
     throw Error("Missing account or credential");
   let current, raw, started;
   let stage, rejection;
   const study = cloudflareStudy({
+    maxRequests,
+    catalogId,
     onReject(reason) {
       rejection = reason;
     },

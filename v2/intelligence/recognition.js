@@ -133,6 +133,57 @@ function fragments(row, text, query) {
   });
   return hits.length === 1 ? [family(hits[0])] : [];
 }
+// A clipped brand can still have a complete numeric name on the label.
+// Require its own printed strength and a full matching style. Exclude aged
+// and special releases rather than borrowing their details from a sibling.
+function numberedLabel(entries, row, raw, hints) {
+  if (
+    !hints.abv ||
+    hints.age ||
+    hints.edition ||
+    hints.year ||
+    personalRelease.test(raw) ||
+    /\b(?:finish(?:ed)?|years?|yrs?|rye|bonded|aged|cask|barrel)\b/i.test(
+      raw,
+    ) ||
+    Object.values(row).some(Boolean)
+  )
+    return;
+  const text = " " + key(raw) + " ";
+  const matches = entries.filter(({ r, brand }) => {
+    const [name, number] = brand;
+    if (+number !== 2 * hints.abv || mismatched(r, hints)) return false;
+    const phrase = name.slice(0, -1) + " " + number + " " + key(r.style);
+    return (
+      text.includes(" " + phrase + " ") &&
+      words(raw)
+        .filter((w) => /^\d+$/.test(w))
+        .every((w) => w === number)
+    );
+  });
+  if (matches.length !== 1) return;
+  const c = candidate(matches[0].r, row, false);
+  if (c.conflicts.length) return;
+  c.fields = { brand: c.fields.brand, category: c.fields.category };
+  return c;
+}
+
+// The top result can be a family. An alternate needs label evidence
+// that distinguishes it from the leader, not just the same brand.
+function photoChoices(ranked) {
+  const [first] = ranked;
+  if (first.c.family) return [first.c];
+  return ranked
+    .filter(
+      (item, i) =>
+        i === 0 ||
+        item.c.family ||
+        item.evidence.some((word) => !first.evidence.includes(word)),
+    )
+    .slice(0, 3)
+    .map((item) => item.c);
+}
+
 export function createRecognizer(rows) {
   const baseline = createMatcher(rows);
   const detect = photoNames(rows);
@@ -160,6 +211,16 @@ export function createRecognizer(rows) {
     }
     return item;
   });
+  const numbered = entries.filter(
+    ({ r, brand }) =>
+      !r.conflict &&
+      !r.age &&
+      !r.edition &&
+      brand.length === 2 &&
+      /^[a-z]{5,}$/.test(brand[0]) &&
+      brand[1] === r.proof &&
+      words(r.style).length >= 3,
+  );
   // Automatic completion requires an exact checked name or a distinctive
   // typed expression. A photograph always goes through human review.
   return (row, photoText = "") => {
@@ -249,6 +310,20 @@ export function createRecognizer(rows) {
     const colour =
       photo &&
       key(raw).match(/\b(red|blue|black|green|gold|white) label\b/)?.[1];
+    // Do not substitute a standard bottling for an explicitly printed
+    // strength expression, even when the brand and age are identical.
+    const printed = " " + query.join(" ") + " ";
+    const styles = photo
+      ? [
+          "black",
+          "double oak",
+          "single barrel",
+          "single cask",
+          "barrel strength",
+          "cask strength",
+        ].filter((phrase) => printed.includes(" " + phrase + " "))
+      : [];
+    const strengthStyle = styles.some((phrase) => phrase.endsWith(" strength"));
     const varieties = [
       "bourbon",
       "scotch",
@@ -268,6 +343,8 @@ export function createRecognizer(rows) {
     for (const { r, keys, identity, brand, details } of ids) {
       if (r.conflict || mismatched(r, q)) continue;
       if (colour && !identity.has(colour)) continue;
+      if (strengthStyle && !/\b(?:cask|barrel) strength\b/.test(key(r.label)))
+        continue;
       const anchors = keys.filter((w) => have.has(w));
       const hits = brand.filter((w) => have.has(w));
       // A common label word alone should never make a rare bottle appear.
@@ -423,7 +500,20 @@ export function createRecognizer(rows) {
           .some((w) => !identity.has(w) && !keys.includes(w))
       )
         continue;
-      ranked.push({ score, c });
+      const evidence = photo
+        ? [
+            ...coverage.filter(
+              (w) => !brand.includes(w) && (salient(w) || /^\d+$/.test(w)),
+            ),
+            ...(joined || expression ? [key(expression || r.style)] : []),
+            ...styles.filter((phrase) =>
+              (" " + key(r.style) + " ").includes(" " + phrase + " "),
+            ),
+            ...(q.proof && r.proof ? ["proof"] : []),
+            ...(q.abv && r.abv ? ["abv"] : []),
+          ]
+        : [];
+      ranked.push({ score, c, evidence });
     }
     ranked.sort((a, b) => b.score - a.score);
     // Never offer an arbitrary vintage, even when there is only one
@@ -431,8 +521,12 @@ export function createRecognizer(rows) {
     if (!ranked.length && needsYear)
       return { candidates: [], hints, needsYear };
     if (photo) {
+      if (!ranked.length && !found.length) {
+        const match = numberedLabel(numbered, row, raw, hints);
+        if (match) return { candidates: [match], hints };
+      }
       const candidates = ranked.length
-        ? ranked.slice(0, 3).map((x) => x.c)
+        ? photoChoices(ranked)
         : fragments(q, raw, query);
       if (
         typed ||

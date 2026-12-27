@@ -2,6 +2,30 @@
 
 27 December 2026 · [Issue #1](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1) · development only. This supersedes the photo pilot in [the first recognition report](RECOGNITION.md). See [pricing, permissions and automation](MARKET-SOURCES.md).
 
+## Alternative suggestions after 32a7f1d
+
+The same [US](docs/recognition-us.json), [Scotch](docs/recognition-scotch.json) and [alternate-view](docs/alternate-views.json) files were replayed with the original JPEGs and with the editor’s 0.79 JPEG quality on a canvas. All 31 photographs are from [Open Food Facts contributors](https://world.openfoodfacts.org/data), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), database ODbL. Hash checks run before preprocessing. The second pass uses the same labels. These are development results, not 62 independent observations.
+
+| 22 photos with reference expression IDs | Exact first | Wrong first | Brand or family only | No result | Wrong alternatives in positions 2–3 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original, before | 7 | 0 | 7 | 8 | 12 |
+| Original, revised | 8 | 0 | 7 | 7 | 0 |
+| Editor JPEG, before | 8 | 0 | 6 | 8 | 12 |
+| Editor JPEG, revised | 8 | 0 | 6 | 8 | 0 |
+
+The other nine photos lack a verified expression ID. Both revised passes returned two unverified specific suggestions (Bulleit and Glenlivet), one partial and six empty results. They are excluded from both correct and incorrect counts. Two photos show Pendleton Original. Exact here means matching a catalog expression, without verifying volume, release or individual bottle.
+
+Six photos produced two incorrect alternatives each. Jim Beam Devil’s Cut, Knob Creek Single Barrel Reserve, Bulleit Bourbon, Maker’s Mark 46, Talisker Port Ruighe and Balvenie DoubleWood 12 shared enough words with other catalog entries to fill the list. The revised matcher requires distinguishing evidence for alternatives and keeps a leading family result at family level. Regression tests preserve two choices when both Storm and Skye are visible. A cask-strength marking rules out the ordinary Glenfarclas 12. A batch-specific edition still requires the batch.
+
+Rebel 100 improved on the original photo. The clipped brand, adjacent number, complete Kentucky Straight Bourbon wording and independently printed 50% ABV supported one review suggestion. The editor JPEG corrupted a second word, so the app withheld that suggestion. Conversely the editor rendered the Glenfarclas brand clearly enough for an exact 12-year suggestion while the original returned a partial. Every photo suggestion still requires confirmation. No external reader requests or automatic selections occurred.
+
+To repeat with the combined manifest described below, run the following from v2 after building the gift bundle. Editor mode isolates JPEG encoding at these source dimensions and does not simulate a physical camera or barcode detection.
+
+```sh
+node photo-study.js /path/to/combined.json /path/to/photos
+node photo-study.js /path/to/combined.json /path/to/photos "" editor
+```
+
 ## Proof and age replay after cd595bf
 
 The offline Chromium study used 31 SHA-256 verified images, comprising [15 US](docs/recognition-us.json), [six Scotch](docs/recognition-scotch.json) and [ten additional views](docs/alternate-views.json). Credit to [Open Food Facts contributors](https://world.openfoodfacts.org/data), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) for photographs and ODbL for database content. No photos or transcripts are in this report. These are development examples, including repeated products, similar labels and back views. They do not estimate accuracy on unseen bottles.
