@@ -1,5 +1,25 @@
 # Covert Social development handoff
 
+## 2.1 · 27 December 2026 · iPhone trial and Workers AI safeguards
+
+Code `9d1cd78`, lab revision `143a40f4c8842bf1588e`. [All three CI jobs passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52079577717). Local test:all, lab, Pages upgrade/rollback and simulated staging passed. Lab restarted after workspace idle and served byte-identical HTML on the non-loopback interface. External HTTPS CONNECT from the workspace returned proxy 403. The owner-only portal and physical iPhone behavior need testing from the owner's device. No deployment.
+
+### iPhone checklist
+
+Use the private Cloud preview in Safari with the owner account. Reload once online. Sample inventory resets on reload. Try Add bottle with the camera and photo library. Compare an upright label, a rotated photo, glare and two related releases. Confirm the first suggestion before saving. Correct text or enter manually when unclear. Try scanning again offline after one successful online read. Check that the original photo stays intact. For a reproducible retail check enter 1792 Small Batch, 93.7 proof and 750 mL. Check the dated NC and VA cards and confirm the personal value is unchanged. Sample Reserve prices are fictional.
+
+Reviewed producer links in the pinned catalog now distinguish DoubleWood 12 and Caribbean Cask 14 using the printed brand, expression and age. On the six [previously seen photos](VISION-ELIGIBILITY.md), DoubleWood moved from third to first, improving first-expression results from 1/4 to 2/4 assigned. Top three remained 2/4 and brands 4/6. This is a development replay. The actual mobile-sized Chromium photo input also showed DoubleWood first, left the name blank and applied it on tap. Do not substitute the direct JPEG benchmark for iPhone accuracy.
+
+### Hosted study remains closed
+
+No authorization retries, account changes, credentials, inference or image uploads. [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) lists 10,000 Neurons daily on Free. Gemma 4 26B A4B supports images and was absent from the paid-method list. Public limits do not prove account status. Confirm Workers Free, no paid route, model eligibility and today's Neurons used/limit with UTC timestamp via the coordinator. Use redacted values only. No subscriptions listing or admin grant needed.
+
+The server-only [study](ops/cloudflare-vision.js) has no default transport. Its injected readQuota must supply trusted account and model evidence for each attempt, with checkedAt in UTC epoch milliseconds from the current UTC day, at most five minutes old and newer than the last result. Keep at least 100 Neurons available as an operational buffer. This is not a cost guarantee. Workers Free with no paid fallback is essential. Recheck immediately before each call. Only after verification use a scoped Gemma invocation tool or the [documented REST permissions](HOSTED-VISION.md) and api.cloudflare.com HTTPS access. That host is blocked here. Start with a synthetic crop, then at most two explicitly authorized label-only crops in the same study. No customer content. Stop on any error. Tests used fixtures only. Gemini stays disabled.
+
+### Pricing
+
+From v2 on Node 24 run `node --use-env-proxy ops/firecrawl-audit.js --live` for an on-demand, read-only check of the licensed public JSON and CSV. Both direct and previously captured Firecrawl Local inputs passed. Changed hashes stop the check for review. The check does not update the bundled feed, write to collections or schedule a worker. 256 records agreed, 354 retained observations across 212 listings, newest retrieval 22 November 2026. Zero secondary rows. All six additional Open Prices barcode queries returned empty USD results. Keep historical retail and MSRP separate from market estimates. No verified automated resale source.
+
 ## 2.1 · 27 December 2026 · Gemini terms and local recognition
 
 [Decision, real photos and access details](VISION-ELIGIBILITY.md). Keep Gemini Developer API disabled for personal consumer use. No new permissions requested. Code `9208aac` handles upside-down photos and joined expression words. The 48-photo replay improved first-choice expression hits from 10 to 11 of 31 assigned. On six fresh photos four brands and one of four assigned expressions were correct first. No auto-fills. Next focus on sibling expressions and confirmed aliases. Local build, test:all, scanner lab, Pages and simulated staging passed. [All three CI checks passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52078590553). No hosted inference or production changes. Physical iPhone retest remains open.
