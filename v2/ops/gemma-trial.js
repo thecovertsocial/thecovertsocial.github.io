@@ -36,8 +36,11 @@ export function trial({ account, token, request, check, recognize }) {
   if (!/^[a-f0-9]{32}$/.test(account || "") || !token || /\s/.test(token))
     throw Error("Missing account or credential");
   let current, raw, started;
-  let stage;
+  let stage, rejection;
   const study = cloudflareStudy({
+    onReject(reason) {
+      rejection = reason;
+    },
     stage(value) {
       stage = value;
     },
@@ -107,6 +110,7 @@ export function trial({ account, token, request, check, recognize }) {
     busy = true;
     current = item;
     raw = null;
+    rejection = null;
     stage = "local checks";
     try {
       const review = await study.read({
@@ -129,6 +133,9 @@ export function trial({ account, token, request, check, recognize }) {
       }
       return {
         raw,
+        reviewStatus: review.observations.brand
+          ? "accepted"
+          : rejection || "withheld",
         corroborated: scoreFields(review.observations, item.expected),
         reviewedFirst: review.candidates[0]?.id === item.id,
       };

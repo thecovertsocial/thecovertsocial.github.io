@@ -1,5 +1,9 @@
 # Covert Social development handoff
 
+## 2.1 · Offline validation after f92efdf
+
+The build, recognition tests and research fixtures passed. Chromium read all six synthetic fields. The offline benchmark now replays a simulated Gemma response against that OCR and reports the first local rejection reason without disclosing provider text. All six fields passed review with a combined name. [Trial notes](GEMMA-TRIAL.md) explain the unresolved live ID mismatch. No new hosted attempts. The cloud network policy blocked images.openfoodfacts.org, so neither pinned bottle photo was rerun. Use the two original manifest JPEGs locally when available.
+
 ## 2.1 · 27 December 2026 · Synthetic study closed
 
 All three attempts used on generated pixels only. [Trial record](GEMMA-TRIAL.md) supersedes older quota notes. One same-day Free baseline replaces repeated five-minute checks. The second attempt read 6/6 raw fields in 2.375 s but local review withheld them. The third response failed the exact model ID check. Offline tests cover strict combined-name evidence, model diagnostics, UTC boundaries and the request cap. Production recognition remains unchanged. Future work should confirm the response model identifier using provider documentation and validate corroboration before any photograph study.

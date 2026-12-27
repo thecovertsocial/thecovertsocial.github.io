@@ -84,7 +84,11 @@ async function readReply(response, stage) {
         ? "missing model"
         : reported.trim().toLowerCase() === model
           ? "model formatting mismatch"
-          : "model mismatch";
+          : reported === model.slice(4)
+            ? "model missing @cf prefix"
+            : reported === model.split("/").at(-1)
+              ? "model name only"
+              : "model mismatch";
     stage(http + " " + reason);
     throw Error("Invalid model");
   }
@@ -120,6 +124,7 @@ export function cloudflareStudy({
   readQuota,
   termsVerified,
   scoreReply,
+  onReject,
   stage = () => {},
   recognize,
   find,
@@ -128,6 +133,7 @@ export function cloudflareStudy({
   const study = labelExperiment({
     recognize,
     find,
+    onReject,
     async generate({ instruction, png }) {
       // These are operator checks on an isolated test host, never client options.
       if (

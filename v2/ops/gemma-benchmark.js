@@ -10,7 +10,7 @@ import { build } from "esbuild";
 import { verifyCatalog } from "../intelligence/research.js";
 import { createRecognizer } from "../intelligence/recognition.js";
 import { trial, localScore } from "./gemma-trial.js";
-import { preflight } from "./cloudflare-preflight.js";
+import { gemmaModel, preflight } from "./cloudflare-preflight.js";
 const [dir, mode] = process.argv.slice(2);
 const syntheticOnly = dir === "--synthetic";
 const live = mode === "--live";
@@ -213,4 +213,48 @@ if (live) {
   } finally {
     ui.close();
   }
-} else console.log("Offline only. No hosted inference.");
+} else {
+  console.log("Offline only. No hosted inference.");
+  // Replay a known answer against actual local OCR, including the combined
+  // name that can fail corroboration despite a perfect raw field score.
+  const smoke = prepared[0];
+  const { brand, expression, ...details } = smoke.expected;
+  const content = JSON.stringify({
+    ...smoke.expected,
+    size: null,
+    abv: null,
+    ambiguous: [],
+    evidence: [brand + " " + expression, ...Object.values(details)],
+  });
+  const replay = trial({
+    account: "0".repeat(32),
+    token: "fixture-only",
+    recognize,
+    check: () => ({
+      plan: "Workers Free",
+      paidRoute: false,
+      dailyLimit: 10000,
+      used: 0,
+      checkedAt: Date.now(),
+    }),
+    request: () =>
+      Response.json({
+        success: true,
+        errors: [],
+        result: {
+          model: gemmaModel,
+          choices: [
+            { finish_reason: "stop", message: { role: "assistant", content } },
+          ],
+        },
+      }),
+  });
+  const result = await replay({ ...smoke, consent: true, rightsCleared: true });
+  console.log(
+    "Synthetic fixture against local OCR",
+    result.reviewStatus,
+    result.corroborated,
+  );
+  if (Object.values(result.corroborated).some((v) => v !== "hit"))
+    throw Error("Synthetic fixture failed local review");
+}

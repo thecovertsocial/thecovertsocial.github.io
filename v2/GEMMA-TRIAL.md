@@ -42,6 +42,14 @@ All three study requests have been used, exclusively on the generated label. No 
 
 The updated offline diagnostics distinguish missing, differently formatted and other mismatched IDs without printing provider strings. A fixture reproduced rejection of a combined brand and expression quote. Review now allows the complete adjacent name only when the same full phrase appears in local OCR and model evidence. Fixture tests passed. This explanation is a hypothesis for the second attempt. The original failure also remains unconfirmed. No live validation of the final changes or real-world accuracy claim.
 
+## Offline follow-up after f92efdf
+
+[Cloudflare’s model page](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) lists the configured request ID. It does not establish that a shortened response ID identifies the same model. Continue requiring exact equality. The parser now reports a missing @cf prefix or a bare model name separately from other mismatches. Both fail before scoring. Neither form was observed in a retained live response.
+
+The offline benchmark replays a fixed successful response against the synthetic label’s actual Chromium OCR. The combined quote “Example Reserve” passed all six fields. This tests the current validator, without reconstructing the lost reply. The trial now reports the first failed review check using fixed labels and schema field names. Tests cover a raw brand hit withheld after an OCR disagreement, missing evidence, ambiguity, extra keys and rejection state across reads. No provider strings are included in the diagnostics.
+
+No new inference or photo scores. The public JPEG host was blocked in this workspace. The crop results below are historical.
+
 ## Results so far
 
 | Test | Local result | Hosted result |

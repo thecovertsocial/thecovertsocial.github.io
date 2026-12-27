@@ -21,7 +21,7 @@ export function firebaseReader(model) {
   };
 }
 
-export function labelExperiment({ generate, recognize, find }) {
+export function labelExperiment({ generate, recognize, find, onReject }) {
   let remaining = 3,
     busy = false,
     generation = 0;
@@ -63,7 +63,7 @@ export function labelExperiment({ generate, recognize, find }) {
           png: image.split(",")[1],
         });
         if (token !== generation) return withheld();
-        const review = reviewLabel(response, transcript, recognize);
+        const review = reviewLabel(response, transcript, recognize, onReject);
         const seen = review.observations;
         // Keep the identity check local and independent of any provider's
         // confidence or price. Never return a valuation or a write patch.

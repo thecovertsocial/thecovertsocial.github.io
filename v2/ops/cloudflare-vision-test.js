@@ -343,6 +343,14 @@ export async function checkCloudflare(recognize, trial) {
       "HTTP 403 response headers",
     ],
     [() => reply([choice], "private-marker"), "HTTP 200 model mismatch"],
+    [
+      () => reply([choice], model.slice(4)),
+      "HTTP 200 model missing @cf prefix",
+    ],
+    [
+      () => reply([choice], model.split("/").at(-1)),
+      "HTTP 200 model name only",
+    ],
     [() => reply([choice], null), "HTTP 200 missing model"],
     [
       () => reply([choice], model.toUpperCase()),
@@ -382,6 +390,41 @@ export async function checkCloudflare(recognize, trial) {
         }),
       }),
   })(sample);
+  assert.equal(comparison.reviewStatus, "accepted");
+  assert.equal(combined.reviewStatus, "brand missing evidence");
+  // Exercise the same trial across two reads to catch stale rejection state.
+  const replay = compareTrial({
+    ...options,
+    request: () => messageReply({ content: JSON.stringify(trial) }),
+  });
+  const missed = await replay({
+    ...sample,
+    text: sample.text.replace(trial.brand, "private-marker"),
+  });
+  assert.equal(missed.raw.fields.brand, "hit");
+  assert.equal(missed.reviewStatus, "brand absent from OCR");
+  assert.equal(missed.corroborated.proof, "missing");
+  assert(!JSON.stringify(missed).includes("private-marker"));
+  assert.equal((await replay(sample)).reviewStatus, "accepted");
+  for (const [extra, reason] of [
+    [{ "private-marker": true }, "invalid schema"],
+    [{ ambiguous: ["proof"] }, "proof ambiguous"],
+    [
+      {
+        proof: "private-marker",
+        evidence: [...trial.evidence, "private-marker"],
+      },
+      "proof absent from OCR",
+    ],
+  ]) {
+    const rejected = await compareTrial({
+      ...options,
+      request: () =>
+        messageReply({ content: JSON.stringify({ ...trial, ...extra }) }),
+    })(sample);
+    assert.equal(rejected.reviewStatus, reason);
+    assert(!JSON.stringify(rejected).includes("private-marker"));
+  }
   assert.equal(combined.raw.checks.separateEvidence, false);
   assert.equal(combined.corroborated.brand, "missing");
   assert.equal(comparison.raw.fields.proof, "hit");
