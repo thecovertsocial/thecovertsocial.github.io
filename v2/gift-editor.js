@@ -225,7 +225,7 @@ export function attachCatalog(form, fresh, prices) {
     const { candidates, hints, listing } = data;
     if (data.conflict) {
       note(
-        "The label and entered details disagree. Check the age, size and strength.",
+        "The label details disagree. Check age, size, strength, batch and release year.",
       );
       return;
     }
@@ -328,15 +328,33 @@ export function attachCatalog(form, fresh, prices) {
       box.append(b);
     }
     if (fromPhoto && Object.keys(hints).length) {
-      box.append(
-        button("Use only the printed details", () => {
-          for (const [k, v] of Object.entries(hints)) set(k, v);
-          note(
-            "Read on this device. Verify the printed details before saving.",
-          );
-          prices();
-        }),
+      const details = button("Use only the printed details", () => {
+        if (data.ticket !== job) return;
+        for (const [k, v] of Object.entries(hints)) set(k, v);
+        note("Read on this device. Verify the printed details before saving.");
+        prices();
+      });
+      details.append(
+        element(
+          "small",
+          Object.entries(hints)
+            .map(([k, v]) =>
+              k === "edition"
+                ? v
+                : k === "year"
+                  ? "Release " + v
+                  : v +
+                    ({
+                      age: " years",
+                      proof: " proof",
+                      abv: "% ABV",
+                      size: " mL",
+                    }[k] || ""),
+            )
+            .join(" · "),
+        ),
       );
+      box.append(details);
     }
     renderPrices(form, listing, entry());
     if (!fromPhoto) photoOffer();

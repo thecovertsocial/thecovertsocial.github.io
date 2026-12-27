@@ -91,6 +91,7 @@ export function cloudflareStudy({
   authorizedFetch,
   readQuota,
   termsVerified,
+  scoreReply,
   recognize,
   find,
 }) {
@@ -130,21 +131,21 @@ export function cloudflareStudy({
         temperature: 0,
         stream: false,
       });
-      const signal = AbortSignal.any([
-        controller.signal,
-        AbortSignal.timeout(12000),
-      ]);
       const url =
         "https://api.cloudflare.com/client/v4/accounts/" +
         account +
         "/ai/run/" +
         model;
       lastCheck = admit(
-        await readQuota(account, signal),
+        await readQuota(account, controller.signal),
         account,
         lastCheck,
         Date.now(),
       );
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(12000),
+      ]);
       signal.throwIfAborted();
       const response = await authorizedFetch(url, {
         method: "POST",
@@ -158,6 +159,8 @@ export function cloudflareStudy({
       const reply = await readReply(response);
       lastCheck = Date.now();
       signal.throwIfAborted();
+      // Optional offline scorer never forwards provider text to the app.
+      scoreReply?.(reply);
       return reply;
     },
   });

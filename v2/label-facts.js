@@ -4,6 +4,36 @@ export function readFacts(text) {
   let ambiguous = false;
   const fields = {};
   const source = String(text).slice(0, 600);
+  // Only an explicit release marker qualifies. Founding and bottling dates
+  // and the numbers in ordinary "small batch" text are not identifiers.
+  const years = new Set(
+    [
+      ...source.matchAll(
+        /\brelease(?:d)?(?:\s+year)?[ :#-]+((?:19|20)\d{2})\b/gi,
+      ),
+    ].map((m) => m[1]),
+  );
+  const batches = new Set();
+  for (const m of source.matchAll(
+    /\bbatch[ \t]+((?:no\.?|number|#)[ \t]*|)([a-z0-9]+(?:-[a-z0-9]+)*)\b/gi,
+  )) {
+    const id = m[2].toUpperCase();
+    if (/\bsmall\s+$/i.test(source.slice(0, m.index)) && !m[1]) continue;
+    if (
+      !/\d/.test(id) ||
+      id.length > 16 ||
+      (!m[1] && !/[A-Z]/.test(id)) ||
+      /^\d+-?(?:PROOF|ML|CL|L|Y|YO|YEARS?|YRS?)$/.test(id) ||
+      /^[.,/-]\d|^\s*(?:proof\b|%|ml\b|years?\b)/i.test(
+        source.slice(m.index + m[0].length),
+      )
+    )
+      continue;
+    batches.add("Batch " + id);
+  }
+  if (years.size > 1 || batches.size > 1) ambiguous = true;
+  if (years.size === 1) fields.year = [...years][0];
+  if (batches.size === 1) fields.edition = [...batches][0];
   const number = (s) => Number(s.replace(",", "."));
   function unique(field, pattern, convert, max) {
     const values = new Set(

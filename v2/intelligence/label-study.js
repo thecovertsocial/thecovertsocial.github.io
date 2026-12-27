@@ -87,9 +87,18 @@ export function reviewLabel(response, transcript, recognize) {
       const observed = readFacts(v).hints[k];
       if (!observed || observed !== facts.hints[k]) return fallback;
     }
-    if (k === "releaseYear" && !/^release(?:d)?\s+(?:19|20)\d{2}$/i.test(v))
-      return fallback;
-    if (k === "batch" && !/^batch\s+#?[A-Z0-9-]+$/i.test(v)) return fallback;
+    if (k === "releaseYear" || k === "batch") {
+      const field = k === "releaseYear" ? "year" : "edition";
+      const observed = readFacts(v).hints[field];
+      if (
+        !observed ||
+        observed !== facts.hints[field] ||
+        !/^(?:release(?:d)?(?: year)?[ :#-]+(?:19|20)\d{2}|batch\s+(?:(?:no\.?|number|#)\s*)?[a-z0-9-]+)$/i.test(
+          v,
+        )
+      )
+        return fallback;
+    }
     observations[k] = v;
   }
   if (!observations.brand || doc.ambiguous.length) return fallback;

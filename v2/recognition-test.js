@@ -8,6 +8,43 @@ import { indexPrices } from "./intelligence/listings.js";
 import { readFacts } from "./label-facts.js";
 import { reference } from "./reference.js";
 const lookup = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
+const familyReview = lookup({}, "KNOB\nCREEK\nSINGLE BARREL RESERVE\n120P1005")
+  .candidates[0];
+assert.equal(familyReview.label, "Knob Creek · Single Barrel Reserve");
+assert(familyReview.family && !familyReview.strong);
+assert.deepEqual(Object.keys(familyReview.fields), ["brand", "category"]);
+assert(
+  !lookup({}, "KNOB CREEK SINGLE BARREL RESERVE 80 proof").candidates.some(
+    (c) => c.id === "family-2311",
+  ),
+);
+assert.equal(lookup({}, "JIMBEAM\nDEVIL'SCUT").candidates[0]?.id, "2301");
+assert(
+  !lookup({}, "JIMBEAM\nDEVIL'SCUT 70 proof").candidates.some(
+    (c) => c.id === "2301",
+  ),
+);
+const batchText =
+  "Kentucky Bourbon\nBatch #A-124\nRelease 2024\n12 years\n112 proof";
+assert.deepEqual(lookup({}, batchText).hints, {
+  edition: "Batch A-124",
+  year: "2024",
+  age: "12",
+  proof: "112",
+});
+for (const suffix of ["Batch #B22", "Release 2023"])
+  assert(lookup({}, batchText + "\n" + suffix).conflict);
+for (const row of [{ edition: "Batch B12" }, { year: "2022" }])
+  assert(lookup(row, batchText).conflict);
+for (const label of [
+  "Small Batch 90 proof",
+  "Batch 12-year old",
+  "Batch 750ml",
+  "Batch strength",
+  "Est. 1792 Bottled 2024",
+]) {
+  assert(!readFacts(label).hints.year && !readFacts(label).hints.edition);
+}
 for (const [name, id] of [
   ["THE BALVENIE DOUBLEWOOD 12", "10398"],
   ["THE BALVENIE DOUBLE WOOD 12 YEARS", "10398"],

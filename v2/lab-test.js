@@ -169,6 +169,29 @@ try {
       await act("Add bottle");
       await p.locator("#photo").setInputFiles(fixture);
       await p.getByText("Review label text", { exact: true }).click();
+      await p.fill(
+        "#label-text",
+        "Kentucky Bourbon\nBatch #A-124\nRelease 2024\n12 years\n112 proof",
+      );
+      await p.click("#rematch");
+      const details = p.getByRole("button", {
+        name: /Use only the printed details.*Batch A-124/,
+      });
+      await details.waitFor();
+      assert.equal(await p.inputValue("#editor [name=edition]"), "");
+      await details.click();
+      for (const [key, value] of Object.entries({
+        edition: "Batch A-124",
+        year: "2024",
+        age: "12",
+        proof: "112",
+        value: "",
+      }))
+        assert.equal(await p.inputValue("#editor [name=" + key + "]"), value);
+      await act("close");
+      await act("Add bottle");
+      await p.locator("#photo").setInputFiles(fixture);
+      await p.getByText("Review label text", { exact: true }).click();
       await p.fill("#label-text", "1792 Small Batch 93.7 PROOF 750 mL");
       await p.click("#rematch");
       const use = p.getByRole("button", {

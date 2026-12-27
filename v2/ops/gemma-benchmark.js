@@ -1,0 +1,205 @@
+import { createServer } from "node:http";
+// Run in v2 after building gift-dist. No network access by default.
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
+import { createInterface } from "node:readline/promises";
+import { chromium } from "playwright";
+import { build } from "esbuild";
+import { verifyCatalog } from "../intelligence/research.js";
+import { createRecognizer } from "../intelligence/recognition.js";
+import { trial, localScore } from "./gemma-trial.js";
+const [dir, mode] = process.argv.slice(2);
+const live = mode === "--live";
+if (!dir || (mode && !live))
+  throw Error("Expected photo directory and optional --live");
+const account = process.env.CLOUDFLARE_ACCOUNT_ID,
+  token = process.env.CLOUDFLARE_API_TOKEN;
+delete process.env.CLOUDFLARE_API_TOKEN;
+delete process.env.CLOUDFLARE_ACCOUNT_ID;
+if (live && (!process.stdin.isTTY || !token || !account))
+  throw Error(
+    "Live mode requires interactive quota checks and secure credentials",
+  );
+const cases = [
+  {
+    id: "smoke",
+    expected: {
+      brand: "Example",
+      expression: "Reserve",
+      proof: "100 proof",
+      age: "8 years",
+      batch: "Batch A124",
+      releaseYear: "Release 2024",
+    },
+  },
+  {
+    id: "2301",
+    code: "0080686005018",
+    crop: [25, 208, 135, 151],
+    expected: { brand: "Jim Beam", expression: "Devil's Cut" },
+  },
+  {
+    id: "2311",
+    code: "0080686016816",
+    crop: [3, 133, 176, 225],
+    expected: {
+      brand: "Knob Creek",
+      expression: "Single Barrel Reserve",
+      proof: "120 proof",
+    },
+  },
+];
+const refs = JSON.parse(readFileSync("docs/recognition-us.json"));
+const recognize = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
+const bundle = await build({
+  entryPoints: ["vision-reader.js"],
+  bundle: true,
+  write: false,
+  format: "esm",
+});
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+});
+const prepared = [];
+const files = new Set([
+  ...readdirSync("gift-dist").filter((f) => /^module-[A-Z0-9]+\.js$/.test(f)),
+  "bottle-vision.js",
+  "vision-runtime.wasm",
+  "vision-det.bin",
+  "vision-rec.bin",
+  "eng.traineddata.gz",
+  "label-worker.js",
+  "label-core.js",
+]);
+const server = createServer((req, res) => {
+  const file = req.url.slice(1);
+  if (!file) return res.end("<!doctype html><title>Local study</title>");
+  res.setHeader(
+    "content-type",
+    file.endsWith(".wasm")
+      ? "application/wasm"
+      : file.endsWith(".js")
+        ? "application/javascript"
+        : "application/octet-stream",
+  );
+  if (file === "reader.js") return res.end(bundle.outputFiles[0].contents);
+  if (files.has(file)) return res.end(readFileSync(join("gift-dist", file)));
+  res.writeHead(404).end();
+});
+try {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://127.0.0.1:" + server.address().port + "/";
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  await page
+    .context()
+    .route("**/*", (r) =>
+      r.request().url().startsWith(origin) ? r.continue() : r.abort(),
+    );
+  await page.goto(origin);
+  for (const item of cases) {
+    let src;
+    if (item.code) {
+      const bytes = readFileSync(join(dir, item.code + ".jpg"));
+      if (
+        createHash("sha256").update(bytes).digest("hex") !==
+        refs.find((r) => r.code === item.code).sha256
+      )
+        throw Error("Unreviewed image");
+      src = "data:image/jpeg;base64," + bytes.toString("base64");
+    }
+    const pixels = await page.evaluate(
+      async ({ src, crop }) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = crop?.[2] || 660;
+        canvas.height = crop?.[3] || 330;
+        const ctx = canvas.getContext("2d");
+        if (src) {
+          const img = new Image();
+          img.src = src;
+          await img.decode();
+          ctx.drawImage(img, ...crop, 0, 0, canvas.width, canvas.height);
+        } else {
+          ctx.fillStyle = "white";
+          ctx.fillRect(0, 0, 660, 330);
+          ctx.fillStyle = "black";
+          ctx.font = "bold 40px sans-serif";
+          [
+            "Example Reserve",
+            "100 proof",
+            "8 years",
+            "Batch A124",
+            "Release 2024",
+          ].forEach((line, i) => ctx.fillText(line, 20, 50 + i * 61));
+        }
+        const png = canvas.toDataURL("image/png");
+        const { readBottle } = await import("./reader.js");
+        return {
+          width: canvas.width,
+          height: canvas.height,
+          png,
+          text: await readBottle(png),
+        };
+      },
+      { src, crop: item.crop },
+    );
+    prepared.push({ ...item, ...pixels });
+    console.log(item.id, "local", localScore(prepared.at(-1), recognize));
+  }
+} finally {
+  server.close();
+  await browser.close();
+}
+if (live) {
+  const ui = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const compare = trial({
+      account,
+      token,
+      request: fetch,
+      recognize,
+      check: async (item) => {
+        const answer = await ui.question(
+          item.id +
+            " — verify Workers Free, no paid route, 10000 limit, terms and permission for this crop. Enter FREE <used Neurons> <UTC ISO timestamp ending Z> or stop: ",
+        );
+        const match =
+          /^FREE (\d+(?:\.\d+)?) (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)$/.exec(
+            answer,
+          );
+        if (!match) throw Error("Stopped");
+        return {
+          plan: "Workers Free",
+          paidRoute: false,
+          dailyLimit: 10000,
+          used: Number(match[1]),
+          checkedAt: Date.parse(match[2]),
+        };
+      },
+    });
+    for (const item of prepared) {
+      if (!item.text.trim()) break;
+      const ok = await ui.question(
+        "Type APPROVE " +
+          item.id +
+          " to confirm consent and rights for external processing of this label only: ",
+      );
+      if (ok !== "APPROVE " + item.id) break;
+      const result = await compare({
+        ...item,
+        consent: true,
+        rightsCleared: true,
+      });
+      console.log(item.id, "Gemma", result);
+      if (
+        item.id === "smoke" &&
+        (result.raw.ambiguous ||
+          Object.values(result.raw.fields).some((v) => v !== "hit"))
+      )
+        throw Error("Synthetic check failed");
+    }
+  } finally {
+    ui.close();
+  }
+} else console.log("Offline only. No hosted inference.");

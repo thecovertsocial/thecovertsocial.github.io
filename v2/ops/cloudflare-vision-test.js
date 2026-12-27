@@ -4,6 +4,7 @@ import { crc32, gunzipSync } from "node:zlib";
 import { verifyFeeds } from "../intelligence/feeds.js";
 import { indexPrices } from "../intelligence/listings.js";
 import { cloudflareStudy } from "./cloudflare-vision.js";
+import { trial as compareTrial, scoreFields } from "./gemma-trial.js";
 
 export async function checkCloudflare(recognize, trial) {
   const find = indexPrices(JSON.parse(gunzipSync(verifyFeeds())).prices);
@@ -233,6 +234,47 @@ export async function checkCloudflare(recognize, trial) {
   });
   const waiting = slow.read(input);
   assert.deepEqual(await slow.read(input), blocked);
+  const sample = {
+    ...input,
+    id: "2048",
+    expected: trial,
+    text: input.transcript,
+    png: encode(tagged),
+    width: 48,
+    height: 26,
+  };
+  let requests = 0;
+  const options = {
+    account,
+    recognize,
+    token: "test-secret",
+    check: quota,
+    request: async (url, init) => {
+      requests++;
+      assert.equal(init.headers.authorization, "Bearer test-secret");
+      assert(
+        !init.body.includes("test-secret") &&
+          !init.body.includes("Buffalo Trace"),
+      );
+      return reply();
+    },
+  };
+  const comparison = await compareTrial(options)(sample);
+  assert.equal(comparison.raw.fields.proof, "hit");
+  assert.equal(comparison.corroborated.brand, "hit");
+  assert(!JSON.stringify(comparison).includes("Buffalo Trace"));
+  assert.equal(scoreFields({ proof: "9.0 proof" }, trial).proof, "different");
+  assert.equal(scoreFields({ batch: "Batch B23" }, trial).batch, "unverified");
+  for (const check of [
+    () => null,
+    () => ({ ...quota(), used: 10000 }),
+    () => ({ ...quota(), paidRoute: true }),
+  ])
+    await assert.rejects(compareTrial({ ...options, check })(sample));
+  await assert.rejects(
+    compareTrial(options)({ ...sample, rightsCleared: false }),
+  );
+  assert.equal(requests, 1);
   slow.stop();
   assert(signal.aborted);
   pending.resolve(reply());

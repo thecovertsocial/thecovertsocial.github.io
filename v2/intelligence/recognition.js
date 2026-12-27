@@ -66,6 +66,8 @@ function facts(row, text) {
   const { hints, ambiguous } = readFacts(text);
   const conflict =
     ambiguous ||
+    differs(hints.year, row.year) ||
+    (hints.edition && row.edition && key(hints.edition) !== key(row.edition)) ||
     mismatched(hints, row) ||
     differs(hints.size, row.size) ||
     differs(row.proof, row.abv && 2 * row.abv, 0.11);
@@ -215,6 +217,22 @@ export function createRecognizer(rows) {
     const query = words(
       [raw, row.brand, row.edition, row.year].filter(Boolean).join(" "),
     );
+    const found = photo ? detect(raw) : [];
+    let expanded = false;
+    if (
+      !typed &&
+      !row.barcode &&
+      !row.brand &&
+      found.length === 1 &&
+      found[0].exact
+    ) {
+      const parts = words(found[0].row.brand);
+      const i = query.indexOf(parts.join(""));
+      if (i >= 0 && parts.length > 1 && parts.every((w) => w.length >= 3)) {
+        query.splice(i, 1, ...parts);
+        expanded = true;
+      }
+    }
     const have = new Set(query);
     const ids = new Set(
       original.map((c) => entries[+c.id - 1]).filter(Boolean),
@@ -299,6 +317,7 @@ export function createRecognizer(rows) {
         photo && !typed && !row.barcode && !row.edition && !row.year
           ? printedExpression(r, query)
           : undefined;
+      if (expanded && !joined) continue;
       const score =
         (expression ? 24 : 0) +
         (joined ? 18 : 0) +
@@ -354,7 +373,36 @@ export function createRecognizer(rows) {
           needsYear = true;
         continue;
       }
-      if (r.age && !q.age && !have.has(r.age) && !details.size) continue;
+      if (r.age && !q.age && !have.has(r.age) && !details.size) {
+        // A printed style may be shared by multiple ages. Offer only the
+        // visible family and never copy strength or age from a sibling.
+        const phrase = r.style
+          ?.split(" · ")
+          .at(-1)
+          .replace(/^\d+ years? /i, "");
+        if (
+          !photo ||
+          typed ||
+          row.barcode ||
+          row.edition ||
+          row.year ||
+          r.edition ||
+          found.length !== 1 ||
+          !found[0].exact ||
+          key(found[0].row.brand) !== key(r.brand) ||
+          !phrase ||
+          words(phrase).length < 3 ||
+          !(" " + query.join(" ") + " ").includes(" " + key(phrase) + " ") ||
+          query.some((w) => /^\d{1,2}$/.test(w))
+        )
+          continue;
+        c.label = r.brand + " · " + phrase;
+        c.fields = { brand: r.brand, category: r.category };
+        c.family = true;
+        c.id = "family-" + r.id;
+        ranked.push({ score: score + 20, c });
+        continue;
+      }
       if (
         photo &&
         typed &&
@@ -392,7 +440,6 @@ export function createRecognizer(rows) {
         (r) => colour && key(r.name) === key(raw) && !mismatched(r, q),
       );
       if (explicit) return { candidates: [family(explicit)], hints };
-      const found = detect(raw);
       const choices = reviewBrands(found, candidates);
       const multiple = found.length > 1 && choices !== candidates;
       return { candidates: choices, hints: multiple ? {} : hints, multiple };
