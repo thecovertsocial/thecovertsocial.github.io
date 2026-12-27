@@ -5,7 +5,7 @@ import { verifyCatalog } from "./intelligence/research.js";
 import { verifyFeeds } from "./intelligence/feeds.js";
 import { createRecognizer } from "./intelligence/recognition.js";
 import { indexPrices } from "./intelligence/listings.js";
-import { readFacts } from "./label-facts.js";
+import { readFacts, labelCorrections } from "./label-facts.js";
 import { reference } from "./reference.js";
 const lookup = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
 assert.deepEqual(
@@ -303,3 +303,46 @@ for (const c of competing.candidates)
   assert.deepEqual(Object.keys(c.fields), ["brand"]);
 assert(!lookup({ name: "", brand: "Sazerac" }, "CownRoyal").candidates.length);
 assert(!lookup({ name: "" }, "JIMBEAM").candidates[0].fields.size);
+
+for (const age of ["YEARS\n12\nAGED", "AGED12YEARSOLD", "12 YEARSOLD"])
+  assert.equal(readFacts(age).hints.age, "12");
+assert(readFacts("YEARS\n12\nAGED\n10 YEARS").ambiguous);
+for (const label of ["120P1005", "120PH00F", "120PR00F"]) {
+  const text = "KNOB\nCREEK\nSINGLE BARREL RESERVE\n" + label;
+  const [edit] = labelCorrections(text);
+  assert.equal(edit.replacement, "120 PROOF");
+  assert.equal(readFacts(text).hints.proof, undefined);
+  assert.equal(readFacts(edit.corrected).hints.proof, "120");
+  for (const t of [text, edit.corrected]) {
+    const first = lookup({}, t).candidates[0];
+    assert(first.family && !first.strong);
+  }
+  const first = lookup({}, edit.corrected + "\n9 YEARS").candidates[0];
+  assert.equal(first.id, "2311");
+  assert(!first.strong);
+}
+assert.equal(labelCorrections("AGED I2 YEARS")[0].replacement, "12 YEARS");
+assert.equal(labelCorrections("1O Y3ARS")[0].replacement, "10 YEARS");
+assert.equal(
+  labelCorrections("100PRO0\n50%ALC/VOL")[0].replacement,
+  "100 PROOF",
+);
+for (const t of [
+  "Batch 120P1005",
+  "Lot #\n120P1005",
+  "120P1005\n50% ABV",
+  "120P1005\n90 proof",
+  "120P1005\n110PR00F",
+  "201P1005",
+  "100PRO0",
+  "SKU 12",
+  "AGED\nYEARS",
+  "12 YEARS\n1O YEARS",
+  "95.56PROOP",
+])
+  assert.deepEqual(labelCorrections(t), [], t);
+for (const t of [
+  "FANTLY SMOOTH\nKENTUCKY STRAIGHT BOURBON WHISKEY",
+  "Royal\nron\nEXCEPTIONAL SMOOTHNESS",
+])
+  assert(!lookup({}, t).candidates.some((c) => !c.family && !c.brandOnly));

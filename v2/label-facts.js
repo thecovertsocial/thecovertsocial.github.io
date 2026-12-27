@@ -7,6 +7,12 @@ export function readFacts(text) {
   // reverse a proof line if the whole line is an explicit caption/value.
   let source = String(text)
     .slice(0, 600)
+    // Some readers return the three stacked age lines bottom first.
+    .replace(
+      /^[ \t]*years?[ \t]*\r?\n[ \t]*(\d{1,2})[ \t]*\r?\n[ \t]*aged[ \t]*$/gim,
+      "AGED $1 YEARS",
+    )
+    .replace(/\baged(\d{1,2})(?=years?\b|years?old\b)/gi, "aged $1")
     .replace(
       /^[ \t]*(pr[o0][o0]f)[ \t]*[:#][ \t]*(?:\r?\n[ \t]*)?(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*$/gim,
       "$2 $1",
@@ -52,7 +58,7 @@ export function readFacts(text) {
   }
   unique(
     "age",
-    /(?<!\d[.,])\b(\d{1,2})[\s-]*(?:years?|yrs?|yo|y)\b/gi,
+    /(?<!\d[.,])\b(\d{1,2})[\s-]*(?:(?:years?|yrs?)(?:old)?|yo|y)\b/gi,
     (v) => v,
     99,
   );
@@ -102,4 +108,45 @@ export function readFacts(text) {
     delete fields.proof;
   }
   return { hints: fields, ambiguous };
+}
+
+// These guesses can only edit the review textarea. They never enter readFacts,
+// catalog matching or hosted corroboration until a person corrects the text.
+export function labelCorrections(text) {
+  if (!text || text.length > 600) return [];
+  const { hints, ambiguous } = readFacts(text);
+  if (ambiguous) return [];
+  const edits = [];
+  for (const match of text.matchAll(
+    /^[ \t]*(\d{2,3}(?:[.,]\d{1,2})?)[ \t]*p(?:[rh1][o0]{2}[f5]|r[o0]{2})[ \t]*$/gim,
+  )) {
+    const value = Number(match[1].replace(",", "."));
+    if (/r[o0]{2}$/i.test(match[0].trim()) && !hints.abv) continue;
+    if (value < 40 || value > 200 || hints.proof) continue;
+    edits.push({ field: "proof", match, replacement: value + " PROOF" });
+  }
+  for (const match of text.matchAll(
+    /^[ \t]*(?:aged[ \t]*)?([iIl1-9][oO0-9]?)[ -]*(?:y[e3]ars?|yrs?)(?:[ -]*old)?[ \t]*$/gim,
+  )) {
+    const value = Number(match[1].replace(/[il]/i, "1").replace(/o/i, "0"));
+    if (hints.age || !/\d/.test(match[1])) continue;
+    edits.push({ field: "age", match, replacement: value + " YEARS" });
+  }
+  return edits.flatMap(({ field, match, replacement }) => {
+    if (
+      edits.filter((e) => e.field === field).length !== 1 ||
+      /\b(?:batch|lot|sku|item|barrel|serial)\s*(?:no\.?|number|#)?[:\s]*$/i.test(
+        text.slice(0, match.index),
+      )
+    )
+      return [];
+    const corrected =
+      text.slice(0, match.index) +
+      replacement +
+      text.slice(match.index + match[0].length);
+    const result = readFacts(corrected);
+    if (corrected.length > 600 || result.ambiguous || !result.hints[field])
+      return [];
+    return [{ field, original: match[0].trim(), replacement, corrected }];
+  });
 }

@@ -45,6 +45,26 @@ function cropURL(png) {
   return "data:image/png;base64," + pixels.toString("base64");
 }
 
+// Cloudflare's synchronous schema requires a string on the completion.
+// Classify alternate shapes without ever using them to authenticate a reply.
+function modelFailure({ result, model: outer }) {
+  const id = result.model;
+  if (id == null) {
+    if (outer != null) return "model on envelope only";
+    if (result.response?.model != null) return "model inside response only";
+    if (typeof result.response === "string" && !result.choices)
+      return "legacy text response without model";
+    return "missing model";
+  }
+  if (typeof id !== "string") return "non-string model";
+  const normalized = id.trim().toLowerCase();
+  if (!normalized) return "blank model";
+  if (normalized === model) return "model formatting mismatch";
+  if (normalized === model.slice(4)) return "model missing @cf prefix";
+  if (normalized === model.split("/").at(-1)) return "model name only";
+  return "model mismatch";
+}
+
 async function readReply(response, stage) {
   // Only fixed stage labels and the HTTP status may leave this parser.
   const http =
@@ -69,27 +89,19 @@ async function readReply(response, stage) {
     chunks.push(chunk);
   }
   stage(http + " invalid JSON");
-  const { success, errors, result } = JSON.parse(
-    Buffer.concat(chunks).toString("utf8"),
-  );
-  const choice = result?.choices?.[0],
-    message = choice?.message;
+  const envelope = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   stage(http + " provider envelope");
+  const { success, errors, result } = envelope ?? {};
   if (success !== true || !Array.isArray(errors) || errors.length)
     throw Error("Invalid envelope");
-  if (result?.model !== model) {
-    const reported = result?.model;
-    const reason =
-      typeof reported !== "string" || !reported.trim()
-        ? "missing model"
-        : reported.trim().toLowerCase() === model
-          ? "model formatting mismatch"
-          : reported === model.slice(4)
-            ? "model missing @cf prefix"
-            : reported === model.split("/").at(-1)
-              ? "model name only"
-              : "model mismatch";
-    stage(http + " " + reason);
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    stage(http + " invalid result object");
+    throw Error("Invalid result");
+  }
+  const choice = result.choices?.[0],
+    message = choice?.message;
+  if (result.model !== model) {
+    stage(http + " " + modelFailure(envelope));
     throw Error("Invalid model");
   }
   stage(http + " completion shape");

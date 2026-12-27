@@ -1,5 +1,9 @@
 # Covert Social development handoff
 
+## 2.1 · Offline proof and age review
+
+Photo host access restored. [31-photo replay](REAL-PHOTOS.md) found seven exact and zero incorrect first-choice expressions on 22 assigned images, with 12 incorrect lower-ranked alternatives. Uncertain proof readings require explicit correction and confirmation. [Gemma diagnostics](GEMMA-TRIAL.md) now distinguish malformed and misplaced response IDs. No hosted inference. The original model mismatch remains unresolved.
+
 ## 2.1 · Offline validation after f92efdf
 
 The build, recognition tests and research fixtures passed. Chromium read all six synthetic fields. The offline benchmark now replays a simulated Gemma response against that OCR and reports the first local rejection reason without disclosing provider text. All six fields passed review with a combined name. [Trial notes](GEMMA-TRIAL.md) explain the unresolved live ID mismatch. No new hosted attempts. The cloud network policy blocked images.openfoodfacts.org, so neither pinned bottle photo was rerun. Use the two original manifest JPEGs locally when available.

@@ -9,6 +9,7 @@ import { chromium } from "playwright";
 import { build } from "esbuild";
 import { verifyCatalog } from "../intelligence/research.js";
 import { createRecognizer } from "../intelligence/recognition.js";
+import { labelCorrections } from "../label-facts.js";
 import { trial, localScore } from "./gemma-trial.js";
 import { gemmaModel, preflight } from "./cloudflare-preflight.js";
 const [dir, mode] = process.argv.slice(2);
@@ -153,6 +154,15 @@ try {
     );
     prepared.push({ ...item, ...pixels });
     console.log(item.id, "local", localScore(prepared.at(-1), recognize));
+    // Report possible corrections separately. Never alter the OCR or
+    // count a proposed edit toward raw recognition or hosted evidence.
+    for (const edit of labelCorrections(pixels.text)) {
+      const fields = localScore(
+        { ...item, text: edit.corrected },
+        recognize,
+      ).fields;
+      console.log(item.id, "review only", edit.field, fields[edit.field]);
+    }
   }
 } finally {
   server.close();

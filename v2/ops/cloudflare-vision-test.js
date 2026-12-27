@@ -352,6 +352,26 @@ export async function checkCloudflare(recognize, trial) {
       "HTTP 200 model name only",
     ],
     [() => reply([choice], null), "HTTP 200 missing model"],
+    [() => reply([choice], " "), "HTTP 200 blank model"],
+    [
+      () => reply([choice], { id: "private-marker" }),
+      "HTTP 200 non-string model",
+    ],
+    ...[
+      [{ result: null }, "invalid result object"],
+      [{ model, result: { choices: [choice] } }, "model on envelope only"],
+      [
+        { result: { response: { model, choices: [choice] } } },
+        "model inside response only",
+      ],
+      [
+        { result: { response: "private-marker" } },
+        "legacy text response without model",
+      ],
+    ].map(([body, reason]) => [
+      () => Response.json({ success: true, errors: [], ...body }),
+      "HTTP 200 " + reason,
+    ]),
     [
       () => reply([choice], model.toUpperCase()),
       "HTTP 200 model formatting mismatch",

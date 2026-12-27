@@ -50,6 +50,12 @@ The offline benchmark replays a fixed successful response against the synthetic 
 
 No new inference or photo scores. The public JPEG host was blocked in this workspace. The crop results below are historical.
 
+## Model envelope and validation follow-up
+
+The [pinned Cloudflare schema](https://github.com/cloudflare/cloudflare-docs/blob/f49b5fc508f04a2397764b2a5e27b3d723f01464/src/content/workers-ai-models/gemma-4-26b-a4b-it.json) requires a string model field in the synchronous chat completion. It does not specify a literal response value. The REST study checks result.model against the exact configured ID. The parser distinguishes a malformed result, an absent, blank or non-string ID, a misplaced ID and a legacy text response. Tests reject each before scoring and keep raw provider values private. No retained response identifies the historical mismatch. Offline synthetic replay passed six of six fields. The public crop tests used only the local reader. Proposed edits are excluded from model evidence.
+
+For a future approved study, keep the restricted domain list and add api.cloudflare.com. Restore the account ID as CLOUDFLARE_ACCOUNT_ID and the existing account-scoped API token as a managed HTTP secret named CLOUDFLARE_API_TOKEN restricted to api.cloudflare.com. Apply to the running chat and perform the read-only preflight above. The previous trial is closed. A new synthetic test requires its own approval and fresh Free checks. No broader access or paid route is needed.
+
 ## Results so far
 
 | Test | Local result | Hosted result |

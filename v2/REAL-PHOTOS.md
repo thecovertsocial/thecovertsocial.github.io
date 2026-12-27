@@ -2,6 +2,25 @@
 
 27 December 2026 · [Issue #1](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1) · development only. This supersedes the photo pilot in [the first recognition report](RECOGNITION.md). See [pricing, permissions and automation](MARKET-SOURCES.md).
 
+## Proof and age replay after cd595bf
+
+The offline Chromium study used 31 SHA-256 verified images, comprising [15 US](docs/recognition-us.json), [six Scotch](docs/recognition-scotch.json) and [ten additional views](docs/alternate-views.json). Credit to [Open Food Facts contributors](https://world.openfoodfacts.org/data), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) for photographs and ODbL for database content. No photos or transcripts are in this report. These are development examples, including repeated products, similar labels and back views. They do not estimate accuracy on unseen bottles.
+
+| First suggestion on 22 photos with assigned expression IDs | cd595bf | Revised |
+| --- | ---: | ---: |
+| Exact expression | 7 | 7 |
+| Incorrect specific expression | 1 | 0 |
+| Brand or family only | 7 | 7 |
+| No suggestion | 7 | 8 |
+
+Exact means that the catalog expression ID matches the manifest. Volume, batch, release and individual bottle identity are outside that score. The seven hits cover six distinct IDs, including two views of Pendleton. The other hits are Jim Beam Devil’s Cut, Bulleit Bourbon, Maker’s Mark 46, Talisker Port Ruighe and Balvenie DoubleWood 12. Twelve incorrect specific alternatives remained at ranks two and three combined. No automatic selections or external reader requests.
+
+Nine images lack assigned IDs. Two returned specific suggestions of unverified accuracy, one returned a partial suggestion and six returned nothing. The new guards remove Smooth Ambler on Rebel 100 and Japanese Royal whisky on Crown Royal. Only Rebel has an assigned ID. Similar-label checks include Bulleit Bourbon versus Barrel Strength, Maker’s Mark variants and multiple Jack Daniel’s images. The Jack Daniel’s photos returned partial matches or nothing.
+
+The scanner reads reversed stacked age text on Glenfarclas 12. Knob Creek’s full photo and focused crop produced different corruptions of the proof unit. Both offer 120 proof for review. Rebel’s truncated proof unit offers 100 proof alongside the printed 50% ABV. Neither proposed edit counts as a direct proof read. The scanner did not resolve Knob Creek’s age. In the mobile editor, selecting a correction changes only the transcript. Search again and explicitly accept the printed details to populate blank fields. Verified this flow with the two proof examples and checked the Glenfarclas age separately. The editor can resize photos before OCR, so editor spot checks are separate from the original-file benchmark.
+
+To reproduce, concatenate the three JSON arrays above in order, keep the manifest filenames (or code plus .jpg), build the gift bundle and run the photo study with that combined manifest and local image directory. The report counts incorrect lower-ranked alternatives separately. The Gemma benchmark without --live also checks the two reviewed crops.
+
 ## What to expect
 
 Use **Add bottle → Camera** or **Photo library**. Start online for the first model download. Try a front label and then a barcode. For background bottles, choose **Focus on part of the label**, adjust the frame and tap **Read this area**. This re-encodes a local selection and keeps the original draft photo. The physical iPhone checks still needed are glare, multiple bottles, upside-down text, HEIC capture, memory pressure after repeated scans, working offline after the first load, and camera access after installing to the home screen. The isolated lab has no login and forgets test inventory on reload. In the full collector app, saving a photo still saves it with the bottle.

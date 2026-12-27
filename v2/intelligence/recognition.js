@@ -286,6 +286,13 @@ export function createRecognizer(rows) {
         !hits.some((w) => salient(w) || /^\d{4}$/.test(w))
       )
         continue;
+      // Shared descriptors alone can point to an unrelated producer.
+      if (
+        photo &&
+        hits.some((w) => w === "smooth" || w === "royal") &&
+        !hits.some((w) => w !== "smooth" && w !== "royal" && salient(w))
+      )
+        continue;
       if (hits.length < Math.ceil(brand.filter(salient).length * 0.55))
         continue;
       if (explicitYear && !identity.has(explicitYear)) continue;

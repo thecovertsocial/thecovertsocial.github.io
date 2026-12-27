@@ -1,6 +1,7 @@
 import { mountMarket } from "./gift-market.js";
 import { createRefresh, compatiblePhoto } from "./intelligence/refresh.js";
 import { readBottle } from "./vision-reader.js";
+import { labelCorrections } from "./label-facts.js";
 import { labelFocus } from "./label-focus.js";
 import { attachCatalog } from "./gift-editor.js";
 import { intelligenceUI, attribution } from "./intelligence/ui.js";
@@ -1004,11 +1005,7 @@ async function readLabel(standard = false, crop) {
           ),
       );
       matches = suggestions(custom, text);
-      zone.innerHTML = `<details><summary>Review label text</summary><label>Correct the words read on this device<textarea id="label-text" maxlength="600">${esc(text)}</textarea></label><p>${esc(
-        Object.entries(hints)
-          .map(([k, v]) => labels[k] + " " + v)
-          .join(" · "),
-      )}</p><button type="button" id="rematch">Search corrected text</button><button type="button" id="retry-reader">Try standard reader</button></details>`;
+      zone.innerHTML = `<details><summary>Review label text</summary><label>Correct the words read on this device<textarea id="label-text" maxlength="600">${esc(text)}</textarea></label><p></p><button type="button" id="rematch">Search corrected text</button><button type="button" id="retry-reader">Try standard reader</button></details>`;
       if (matches.length)
         zone.insertAdjacentHTML(
           "beforeend",
@@ -1016,6 +1013,34 @@ async function readLabel(standard = false, crop) {
             .map((m, i) => btn("pick:" + i, "Saved label · " + m.name, Plus))
             .join(""),
         );
+      const input = zone.querySelector("#label-text");
+      const corrections = document.createElement("div");
+      input.closest("label").after(corrections);
+      const showCorrections = () => {
+        corrections.replaceChildren();
+        const edits = labelCorrections(input.value);
+        const details = zone.querySelector("details");
+        if (edits.length) details.open = true;
+        for (const edit of edits) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent =
+            "If printed, change " + edit.original + " to " + edit.replacement;
+          button.onclick = () => {
+            input.value = edit.corrected;
+            showCorrections();
+            input.focus();
+          };
+          corrections.append(button);
+        }
+        zone.querySelector("details p").textContent = Object.entries(
+          labelHints(input.value),
+        )
+          .map(([k, v]) => labels[k] + " " + v)
+          .join(" · ");
+      };
+      input.oninput = showCorrections;
+      showCorrections();
       $("#retry-reader").onclick = () => readLabel(true, crop);
       $("#rematch").onclick = () => {
         const corrected = $("#label-text").value.trim();

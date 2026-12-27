@@ -21,6 +21,7 @@ const script = (
       contents:
         source +
         `
+ import {readFacts,labelCorrections} from "./label-facts.js";
  const worker=new Worker("./gift-labels.js",{type:"module"});
  const query=text=>new Promise((resolve,reject)=>{
   worker.onmessage=({data})=>data.unavailable?reject(Error("Missing catalog")):resolve(data.candidates);
@@ -46,7 +47,8 @@ const script = (
    }
    const text=await reader(photo);
    const options=text.trim()?await query(text):[];
-   return {ms:Math.round(performance.now()-t), options:options.map(c=>({id:c.id,brand:c.fields.brand,auto:c.strong,partial:!!c.brandOnly}))};
+   const {hints}=readFacts(text);
+   return {age:!!hints.age,proof:!!hints.proof,review:labelCorrections(text).map(e=>e.field),ms:Math.round(performance.now()-t), options:options.map(c=>({id:c.id,brand:c.fields.brand,auto:c.strong,partial:!!(c.brandOnly || c.family)}))};
  };`,
       resolveDir: process.cwd(),
     },
@@ -124,14 +126,33 @@ try {
     assert.equal(file.split(/[.-]/)[0], row.code);
     const bytes = readFileSync(resolve(dir, file));
     assert.equal(createHash("sha256").update(bytes).digest("hex"), row.sha256);
-    const { ms, options } = await p.evaluate(
+    const { ms, options, age, proof, review } = await p.evaluate(
       ([photo, mode]) => window.scan(photo, mode),
       ["data:image/jpeg;base64," + bytes.toString("base64"), mode],
     );
     assert(options.length <= 3 && !options.some((c) => c.auto));
     const brand = (c) => norm(c.brand) === norm(row.brand);
     const exact = (c) => !c.partial && row.ids.includes(c.id);
+    // Only count a wrong expression against an assigned ID. A different
+    // brand can also be detected on unassigned examples (audit manually).
+    const first = options[0];
+    const outcome = !first
+      ? "empty"
+      : first.partial
+        ? "partial"
+        : !row.ids.length
+          ? "unscored"
+          : exact(first)
+            ? "exact"
+            : "incorrect";
     const result = {
+      outcome,
+      incorrectAlternatives: row.ids.length
+        ? options.slice(1).filter((c) => !c.partial && !exact(c)).length
+        : 0,
+      age,
+      proof,
+      review,
       code: row.code,
       ms,
       brand1: options.some((c, i) => i === 0 && brand(c)),
@@ -155,6 +176,16 @@ try {
   console.log(
     JSON.stringify({
       n: results.length,
+      incorrectAlternatives: results.reduce(
+        (sum, r) => sum + r.incorrectAlternatives,
+        0,
+      ),
+      outcomes: Object.fromEntries(
+        ["exact", "incorrect", "partial", "empty", "unscored"].map((key) => [
+          key,
+          results.filter((r) => r.outcome === key).length,
+        ]),
+      ),
       mode,
       ...counts,
       assigned: sample.filter((r) => r.ids.length).length,

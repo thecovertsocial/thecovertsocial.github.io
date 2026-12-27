@@ -171,6 +171,15 @@ try {
       await p.getByText("Review label text", { exact: true }).click();
       await p.fill(
         "#label-text",
+        "KNOB CREEK\nSINGLE BARREL RESERVE\n120P1005",
+      );
+      await p
+        .getByRole("button", { name: /change 120P1005 to 120 PROOF/ })
+        .click();
+      assert.match(await p.inputValue("#label-text"), /120 PROOF$/);
+      assert.equal(await p.inputValue("#editor [name=proof]"), "");
+      await p.fill(
+        "#label-text",
         "Kentucky Bourbon\nBatch #A-124\nRelease 2024\n12 years\n112 proof",
       );
       await p.click("#rematch");
