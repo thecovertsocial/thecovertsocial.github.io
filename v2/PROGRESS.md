@@ -1,4 +1,10 @@
-# Covert Social 2.0 · private preview handoff
+# Covert Social development handoff
+
+## 2.1 · 27 December 2026
+
+Use `covert-social-v2.1` and the [recognition record](RECOGNITION.md) for [Issue #1](https://github.com/thecovertsocial/thecovertsocial.github.io/issues/1). The work starts from the reconciled gift source. Version 2.0 remains live at `7d34feb`. The Pages artifact is separate from the development source. Never merge the source tree directly into the Pages root. The release-year prompt, offline OCR review, compatible retail references and worker retries are in `399fd2d`. [Both GitHub checks passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52067704477). The independent brand and age check found 57/120 hits versus 58 for 2.0. Real low-resolution image recognition, an independent expression-level review, a physical iPhone pass and a permanent scoped research host remain open. The following preview notes are historical.
+
+## Covert Social 2.0 · private preview handoff
 
 **24 December 2026 update.** [Milestone 2](MILESTONE2.md) supersedes earlier network, model and Firebase research status below. It includes the live provider audit, previously unseen sample, signed-out worker test and local Qwen3. See [release and rollback gates](MIGRATION.md). No live migration or production deployment.
 
