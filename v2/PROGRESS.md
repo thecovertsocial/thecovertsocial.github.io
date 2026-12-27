@@ -1,5 +1,11 @@
 # Covert Social development handoff
 
+## 2.1 · 27 December 2026 · Gemma trial and bourbon labels
+
+Code `14b942a` and `d0a2f29`. Read [operator instructions, eligibility and results](GEMMA-TRIAL.md). The owner verified Workers Free, no payment method and model availability. No live inference or quota confirmation. The study now has a fixed server-side REST transport and interactive operator checks. No credentials in the client. Current obstacles are the blocked api.cloudflare.com host, unavailable authenticated transport, current UTC Neuron reading and per-crop clearance. No authorization retries. No changes to production.
+
+[All three CI jobs passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52115453538). Local full suite, Pages rollback, simulated staging and preview lab passed. Three mocked CLI exchanges passed with fake credentials and intercepted fetch. A 48-photo replay preserved 11/31 first expressions after fixing duplicate OCR of Maker's Mark. Knob Creek Single Barrel Reserve now leads as a family only when age is unreadable. Tested batch, age, proof and release confirmation offline. Preview revision `0989841f3e6e5f8cfc2a` matched the non-loopback server. External HTTPS proxy denied CONNECT. Physical iPhone check remains open.
+
 ## 2.1 · 27 December 2026 · iPhone trial and Workers AI safeguards
 
 Code `9d1cd78`, lab revision `143a40f4c8842bf1588e`. [All three CI jobs passed](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52079577717). Local test:all, lab, Pages upgrade/rollback and simulated staging passed. Lab restarted after workspace idle and served byte-identical HTML on the non-loopback interface. External HTTPS CONNECT from the workspace returned proxy 403. The owner-only portal and physical iPhone behavior need testing from the owner's device. No deployment.
