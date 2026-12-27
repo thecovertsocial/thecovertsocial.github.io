@@ -163,8 +163,7 @@ async function scan(image, rotate = true) {
     return scan(rotated, false);
   }
   rec ??= await load("vision-rec.bin");
-  const hits = [];
-  for (const box of boxes) {
+  async function readLine(box, inverted) {
     const width = Math.max(
       64,
       Math.min(416, Math.round((48 * box.width) / box.height)),
@@ -174,14 +173,38 @@ async function scan(image, rotate = true) {
     crop.fillRect(0, 0, width, 48);
     crop.translate(width / 2, 24);
     crop.scale(width / box.width, 48 / box.height);
-    crop.rotate(-box.angle);
+    crop.rotate((inverted ? Math.PI : 0) - box.angle);
     crop.drawImage(image, -box.x, -box.y, w, h);
-    const line = decode(await run(rec, pixels(crop, false)));
+    return decode(await run(rec, pixels(crop, false)));
+  }
+  // Test orientation on a few large lines, reusing the detector and model.
+  // Never mix opposing reads of the same label (especially proof and age).
+  const upright = [],
+    reverse = [];
+  const sample = boxes.slice(0, 3);
+  for (const box of sample) upright.push(await readLine(box, false));
+  const evidence = (lines) =>
+    lines.reduce(
+      (total, { text, score }) =>
+        total +
+        (score >= 0.82
+          ? Math.min(12, (text.match(/[a-z]/gi) || []).length)
+          : 0),
+      0,
+    );
+  if (evidence(upright) < 5) {
+    for (const box of sample) reverse.push(await readLine(box, true));
+  }
+  const inverted = evidence(reverse) >= 5 + evidence(upright);
+  const hits = [];
+  for (const [i, box] of boxes.entries()) {
+    const line =
+      (inverted ? reverse : upright)[i] ?? (await readLine(box, inverted));
     if (line.score >= 0.65 && line.text.length >= 2)
       hits.push({ ...box, ...line });
   }
   return hits
-    .sort((a, b) => a.y - b.y)
+    .sort((a, b) => (inverted ? b.y - a.y : a.y - b.y))
     .map((x) => x.text)
     .join("\n")
     .slice(0, 600);

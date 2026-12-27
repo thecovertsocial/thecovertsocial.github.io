@@ -35,6 +35,10 @@ const script = (
     const w=img.width,h=img.height,c=document.createElement("canvas");
     c.width=w;c.height=h;
     const ctx=c.getContext("2d");
+    if(mode==="upside-down"){
+      ctx.translate(w,h);
+      ctx.rotate(Math.PI);
+    }
     if(mode==="contrast"||mode==="combined")ctx.filter="contrast(140%)";
     if(mode==="crop"||mode==="combined")ctx.drawImage(img,.1*w,.22*h,w*.8,h*.64,0,0,w,h);
     else ctx.drawImage(img,0,0);

@@ -254,7 +254,22 @@ export function createRecognizer(rows) {
         (n, w) => n + Math.log(1 + rows.length / index.get(w).length),
         0,
       );
+      // OCR can join adjacent label words. Reward only the whole printed
+      // expression after an independently matched brand, never substrings.
+      let joined = false;
+      if (photo && hits.length === brand.length && r.style?.includes(" · ")) {
+        const suffix = words(r.style.split(" · ").at(-1));
+        if (
+          suffix.length >= 2 &&
+          suffix.some(salient) &&
+          suffix.every((w) => /^[a-z]{3,}$/.test(w))
+        ) {
+          const phrase = suffix.join("");
+          joined = phrase.length >= 8 && have.has(phrase);
+        }
+      }
       const score =
+        (joined ? 18 : 0) +
         quality +
         6 * hits.length -
         5 * (brand.length - hits.length) +

@@ -142,6 +142,30 @@ try {
     assert.equal(await p.inputValue("#editor [name=brand]"), "Buffalo Trace");
     await act("close");
     if (pass === "offline") {
+      const inverted = await p.evaluate(
+        async (url) => {
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          const c = document.createElement("canvas");
+          c.width = img.width;
+          c.height = img.height;
+          const ctx = c.getContext("2d");
+          ctx.translate(c.width, c.height);
+          ctx.rotate(Math.PI);
+          ctx.drawImage(img, 0, 0);
+          return c.toDataURL().split(",")[1];
+        },
+        "data:image/png;base64," + fixture.buffer.toString("base64"),
+      );
+      await act("Add bottle");
+      await p.locator("#camera").setInputFiles({
+        ...fixture,
+        buffer: Buffer.from(inverted, "base64"),
+      });
+      await hit.waitFor();
+      assert.equal(await p.inputValue("#editor [name=brand]"), "");
+      await act("close");
       await act("Add bottle");
       await p.locator("#photo").setInputFiles(fixture);
       await p.getByText("Review label text", { exact: true }).click();

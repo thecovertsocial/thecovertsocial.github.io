@@ -8,6 +8,21 @@ import { indexPrices } from "./intelligence/listings.js";
 import { readFacts } from "./label-facts.js";
 import { reference } from "./reference.js";
 const lookup = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
+for (const [phrase, id] of [
+  ["DEVIL'SCUT", "2301"],
+  ["DISTILLER’SCUT", "2303"],
+]) {
+  const best = lookup({}, "JIM BEAM\n" + phrase).candidates[0];
+  assert.equal(best.id, id);
+  assert.equal(best.strong, false);
+}
+for (const phrase of [
+  "DEVILSCUT",
+  "JIM BEAM DEVILSCUTX",
+  "JIM BEAM DEVILSCUT 70 proof",
+]) {
+  assert.notEqual(lookup({}, phrase).candidates[0]?.id, "2301");
+}
 const price = indexPrices(JSON.parse(gunzipSync(verifyFeeds())).prices);
 const sample = JSON.parse(readFileSync("docs/recognition-sample.json"));
 assert.equal(sample.length, 42);
