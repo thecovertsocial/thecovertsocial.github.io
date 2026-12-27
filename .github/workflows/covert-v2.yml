@@ -27,6 +27,7 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run build
       - run: node --import ./test-diagnostics.js recognition-test.js
+      - run: node --import ./test-diagnostics.js research-study-test.js
       - run: node --import ./test-diagnostics.js market-test.js
       - run: node --import ./test-diagnostics.js price-watch-test.js
       - name: Check private scanner without Firebase
