@@ -1,5 +1,11 @@
 # Covert Social development handoff
 
+## 2.1 · 27 December 2026 · Cloudflare connectivity restored
+
+Code `55c7b67` and `435628e`. [Updated study instructions](GEMMA-TRIAL.md) supersede earlier connectivity notes. Live read-only GETs confirmed the managed credential and exact model listing. Account analytics denied the daily total. Obtain a fresh dashboard reading before any synthetic inference. No hosted test yet. Keep the live site and customer photos out of this experiment.
+
+Offline recognition handles multiline batch numbers, release years, age and proof. In a 375 × 812 Chromium test a generated label returned C923, 2023, 12 years, 112 proof and 56% ABV after manual confirmation. Valuation stayed empty. Correcting O/0 in the proof unit requires a matching printed ABV. Conflicting strength readings are withheld. Recheck on a physical iPhone. [CI for the scanner change](https://github.com/thecovertsocial/thecovertsocial.github.io/actions/runs/52141125665).
+
 ## 2.1 · 27 December 2026 · Gemma trial and bourbon labels
 
 Code `14b942a` and `d0a2f29`. Read [operator instructions, eligibility and results](GEMMA-TRIAL.md). The owner verified Workers Free, no payment method and model availability. No live inference or quota confirmation. The study now has a fixed server-side REST transport and interactive operator checks. No credentials in the client. Current obstacles are the blocked api.cloudflare.com host, unavailable authenticated transport, current UTC Neuron reading and per-crop clearance. No authorization retries. No changes to production.
