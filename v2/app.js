@@ -1,6 +1,7 @@
 import { mountMarket } from "./gift-market.js";
 import { createRefresh, compatiblePhoto } from "./intelligence/refresh.js";
 import { readBottle } from "./vision-reader.js";
+import { labelFocus } from "./label-focus.js";
 import { attachCatalog } from "./gift-editor.js";
 import { intelligenceUI, attribution } from "./intelligence/ui.js";
 import { bottleArt } from "./illustration.js";
@@ -976,7 +977,7 @@ async function identify(code, external = false) {
     );
   }
 }
-async function readLabel(standard = false) {
+async function readLabel(standard = false, crop) {
   const form = $("#editor"),
     photo = draft.photo;
   const zone = $("#matches");
@@ -985,7 +986,7 @@ async function readLabel(standard = false) {
   zone.innerHTML = '<p role="status">Reading label on this device…</p>';
   try {
     const text = __GIFT_MODE__
-      ? await readBottle(photo, standard)
+      ? await readBottle(crop || photo, standard)
       : await recognize(photo);
     if (!form.isConnected || draft.photo !== photo || current !== scanRequest)
       return;
@@ -1015,7 +1016,7 @@ async function readLabel(standard = false) {
             .map((m, i) => btn("pick:" + i, "Saved label · " + m.name, Plus))
             .join(""),
         );
-      $("#retry-reader").onclick = () => readLabel(true);
+      $("#retry-reader").onclick = () => readLabel(true, crop);
       $("#rematch").onclick = () => {
         const corrected = $("#label-text").value.trim();
         if (!corrected) return toast("Enter the brand and expression first.");
@@ -1067,6 +1068,14 @@ function preview() {
   $("#preview").innerHTML = draft.photo
     ? `<div class="row">${art(draft)}${btn("ocr", "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
     : "";
+  if (__GIFT_MODE__ && draft.photo) {
+    labelFocus($("#preview"), draft.photo, (crop) => {
+      const form = $("#editor");
+      form.dispatchEvent(new Event("gift:photo"));
+      readLabel(false, crop);
+      $("#matches").scrollIntoView({ block: "center" });
+    });
+  }
 }
 function suggest(q, external) {
   scanRequest++;

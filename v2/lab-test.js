@@ -121,6 +121,23 @@ try {
     assert.equal(await assets(), 3);
     await hit.scrollIntoViewIfNeeded();
     await capture("scan-" + pass);
+    const before = await p.getAttribute("#preview img", "src");
+    await p.getByText("Focus on part of the label").click();
+    const focus = p.locator(".label-focus");
+    await p.waitForFunction(
+      () => !document.querySelector(".label-focus button").disabled,
+    );
+    await focus.getByLabel("Width").fill("100");
+    await focus.getByLabel("Down").fill("51");
+    assert.deepEqual(
+      await focus.locator("canvas").evaluate((c) => [c.width, c.height]),
+      [880, 264],
+    );
+    await capture("focus-" + pass);
+    await focus.getByRole("button").click();
+    await hit.waitFor();
+    assert.equal(await p.getAttribute("#preview img", "src"), before);
+    assert.equal(await p.inputValue("#editor [name=brand]"), "");
     await hit.click();
     assert.equal(await p.inputValue("#editor [name=brand]"), "Buffalo Trace");
     await act("close");

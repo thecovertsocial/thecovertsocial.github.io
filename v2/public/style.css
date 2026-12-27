@@ -1538,6 +1538,40 @@ dialog:has(#editor) {
 #editor #label-text {
   min-height: 120px;
 }
+.label-focus summary {
+  font-size: 14px;
+  padding: 14px 0;
+}
+.label-focus canvas {
+  display: block;
+  width: 100%;
+  height: 156px;
+  object-fit: contain;
+  background: var(--bg);
+  border-radius: 12px;
+}
+.label-focus label {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  align-items: center;
+  margin: 0;
+}
+.label-focus p {
+  margin: 0 0 10px;
+}
+.label-focus input {
+  accent-color: var(--gold);
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.label-focus button {
+  width: 100%;
+  margin-top: 6px;
+  margin-bottom: 16px;
+}
 
 /* Compact paired cards allow separate markets and fee conventions. */
 .market {
