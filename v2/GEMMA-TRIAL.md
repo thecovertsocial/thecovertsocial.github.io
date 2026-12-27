@@ -2,7 +2,7 @@
 
 27 December 2026 · development only · code 55c7b67 and 435628e
 
-The owner verified Workers Free, no payment method, Gemma 4 26B A4B IT vision availability and the daily free allocation. The managed HTTP secret works with the ordinary Bearer header and Node 24 environment proxy. Live token verification and the account's exact model search both returned HTTP 200. The token is active and the model is listed. Inference permission and output remain untested. Cloudflare denied the account-scoped GraphQL query for today's aggregate `aiInferenceAdaptiveGroups.sum.totalNeurons` even though the HTTP transport returned 200. No inference, resource creation, photo upload or billing change occurred. The browser app continues to use offline recognition. Only the separate Node study can call Gemma. This supersedes the transport status in [the earlier handoff](HOSTED-VISION.md).
+The owner verified Workers Free, no payment method, Gemma 4 26B A4B IT vision availability and the daily free allocation. The managed HTTP secret works with the ordinary Bearer header and Node 24 environment proxy. Live token verification and the account's exact model search both returned HTTP 200. The token is active and the model is listed. Inference success remains unconfirmed. Cloudflare denied the account-scoped GraphQL query for today's aggregate `aiInferenceAdaptiveGroups.sum.totalNeurons` even though the HTTP transport returned 200. The initial read-only checks used no inference. The browser app continues to use offline recognition. Only the separate Node study can call Gemma. This supersedes the transport status in [the earlier handoff](HOSTED-VISION.md).
 
 ## What is ready
 
@@ -32,11 +32,17 @@ The only accepted inputs are unmodified JPEGs named `0080686005018.jpg` and `008
 4. In a trusted interactive terminal run `node --use-env-proxy ops/gemma-benchmark.js /path/to/reviewed-images --live`. Check the local scores first. Approve the synthetic label only. Enter the prompt's FREE confirmation with actual used Neurons and the observation time in YYYY-MM-DDTHH:mm:ssZ format. The reading expires after five minutes. Check the dashboard again after each result and wait for usage to be reflected before the next crop. Approve only if eligible, rights-cleared and still free. Any other response stops the trial.
 5. Record field scores, model time and the observed usage delta without publishing raw photos or credentials. No production acceptance based on this small development sample.
 
+## First live attempt · 27 December 2026
+
+The operator supplied a current account analytics report covering the UTC day before the first attempt. One synthetic request was attempted around 17:13 UTC. The runner stopped without a score. No automatic retry, real photo upload or production change. The previous generic failure did not preserve status or response details. Quota consumption is unknown. Do not reuse the initial reading. Wait for metering to settle and obtain a new account reading before a new synthetic trial. Count the failed attempt toward the three-request budget and defer at least one real crop if a second synthetic trial succeeds.
+
+Read-only model schema checks found all six top-level request fields and JSON object mode. The updated study reports a fixed failure stage and HTTP status where available. No provider text is logged. Empty tool call arrays are accepted, actual tool calls rejected. The cause of the first stop remains unknown.
+
 ## Results so far
 
 | Test | Local result | Hosted result |
 | --- | --- | --- |
-| Synthetic Example Reserve | 6/6 fields including proof, age, batch and release year | Pending |
+| Synthetic Example Reserve | 6/6 fields including proof, age, batch and release year | Attempted once, no usable result |
 | Devil's Cut crop | First catalog suggestion improved from brand only to the correct expression | Pending |
 | Knob Creek crop | Correct family first. Exact ID withheld. OCR misread 120 proof, so no strength or age inferred | Pending |
 

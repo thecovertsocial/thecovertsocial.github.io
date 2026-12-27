@@ -48,13 +48,22 @@ function cropURL(png) {
   return "data:image/png;base64," + pixels.toString("base64");
 }
 
-async function readReply(response) {
+async function readReply(response, stage) {
+  // Only fixed stage labels and the HTTP status may leave this parser.
+  const http =
+    Number.isInteger(response.status) &&
+    response.status >= 100 &&
+    response.status <= 599
+      ? "HTTP " + response.status
+      : "unknown status";
+  stage(http + " response headers");
   if (
     response.status !== 200 ||
     response.redirected ||
     !/^application\/json\b/i.test(response.headers.get("content-type") || "")
   )
     throw Error("Request declined");
+  stage(http + " response body");
   const chunks = [];
   let length = 0;
   for await (const chunk of response.body) {
@@ -62,22 +71,35 @@ async function readReply(response) {
     if (length > 32768) throw Error("Reply too large");
     chunks.push(chunk);
   }
+  stage(http + " invalid JSON");
   const { success, errors, result } = JSON.parse(
     Buffer.concat(chunks).toString("utf8"),
   );
   const choice = result?.choices?.[0],
     message = choice?.message;
+  stage(http + " provider envelope");
+  if (success !== true || !Array.isArray(errors) || errors.length)
+    throw Error("Invalid envelope");
+  stage(http + " model mismatch");
+  if (result?.model !== model) throw Error("Invalid model");
+  stage(http + " completion shape");
   if (
-    success !== true ||
-    !Array.isArray(errors) ||
-    errors.length ||
-    result?.model !== model ||
     !Array.isArray(result.choices) ||
     result.choices.length !== 1 ||
-    choice?.finish_reason !== "stop" ||
+    choice?.finish_reason !== "stop"
+  ) {
+    if (choice?.finish_reason === "length")
+      stage(http + " truncated completion");
+    throw Error("Incomplete reply");
+  }
+  stage(http + " assistant message");
+  if (
     message?.role !== "assistant" ||
     message.refusal != null ||
-    message.tool_calls != null ||
+    (message.tool_calls != null &&
+      !(
+        Array.isArray(message.tool_calls) && message.tool_calls.length === 0
+      )) ||
     message.function_call != null ||
     typeof message.content !== "string" ||
     message.content.length > 4096
@@ -92,6 +114,7 @@ export function cloudflareStudy({
   readQuota,
   termsVerified,
   scoreReply,
+  stage = () => {},
   recognize,
   find,
 }) {
@@ -136,6 +159,7 @@ export function cloudflareStudy({
         account +
         "/ai/run/" +
         model;
+      stage("quota check");
       lastCheck = admit(
         await readQuota(account, controller.signal),
         account,
@@ -147,6 +171,7 @@ export function cloudflareStudy({
         AbortSignal.timeout(12000),
       ]);
       signal.throwIfAborted();
+      stage("transport");
       const response = await authorizedFetch(url, {
         method: "POST",
         redirect: "error",
@@ -156,10 +181,11 @@ export function cloudflareStudy({
         headers: { "content-type": "application/json" },
         body,
       });
-      const reply = await readReply(response);
+      const reply = await readReply(response, stage);
       lastCheck = Date.now();
       signal.throwIfAborted();
       // Optional offline scorer never forwards provider text to the app.
+      stage("label JSON");
       scoreReply?.(reply);
       return reply;
     },

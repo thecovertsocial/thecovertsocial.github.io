@@ -319,6 +319,43 @@ export async function checkCloudflare(recognize, trial) {
       return reply();
     },
   };
+  const messageReply = (fields) =>
+    reply([{ ...choice, message: { ...choice.message, ...fields } }]);
+  const emptyTools = await compareTrial({
+    ...options,
+    request: () => messageReply({ tool_calls: [] }),
+  })(sample);
+  assert.equal(emptyTools.raw.fields.proof, "hit");
+  for (const [request, stage] of [
+    [
+      () => {
+        throw Error("private-marker");
+      },
+      "transport",
+    ],
+    [
+      () => new Response("private-marker", { status: 403 }),
+      "HTTP 403 response headers",
+    ],
+    [() => reply([choice], "private-marker"), "HTTP 200 model mismatch"],
+    [
+      () => reply([{ ...choice, finish_reason: "length" }]),
+      "HTTP 200 truncated completion",
+    ],
+    [
+      () => messageReply({ tool_calls: [{ name: "private-marker" }] }),
+      "HTTP 200 assistant message",
+    ],
+    [() => messageReply({ content: "private-marker" }), "label JSON"],
+    [() => messageReply({ content: "{}" }), "label fields"],
+  ]) {
+    const attempt = compareTrial({ ...options, request });
+    await assert.rejects(attempt(sample), {
+      message:
+        "Trial stopped at " + stage + ". Check usage before any new trial.",
+    });
+    await assert.rejects(attempt(sample), /Study closed/);
+  }
   const comparison = await compareTrial(options)(sample);
   assert.equal(comparison.raw.fields.proof, "hit");
   assert.equal(comparison.corroborated.brand, "hit");

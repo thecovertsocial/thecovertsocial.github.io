@@ -35,7 +35,11 @@ export function trial({ account, token, request, check, recognize }) {
   if (!/^[a-f0-9]{32}$/.test(account || "") || !token || /\s/.test(token))
     throw Error("Missing account or credential");
   let current, raw, started;
+  let stage;
   const study = cloudflareStudy({
+    stage(value) {
+      stage = value;
+    },
     account,
     recognize,
     termsVerified: true,
@@ -62,6 +66,7 @@ export function trial({ account, token, request, check, recognize }) {
     },
     scoreReply(reply) {
       const parsed = JSON.parse(reply);
+      stage = "label fields";
       if (
         !parsed ||
         !Array.isArray(parsed.ambiguous) ||
@@ -82,6 +87,7 @@ export function trial({ account, token, request, check, recognize }) {
     busy = true;
     current = item;
     raw = null;
+    stage = "local checks";
     try {
       const review = await study.read({
         consent: item.consent,
@@ -98,7 +104,7 @@ export function trial({ account, token, request, check, recognize }) {
         done = true;
         study.stop();
         throw Error(
-          "Trial stopped. Check quota, permission, crop and response.",
+          "Trial stopped at " + stage + ". Check usage before any new trial.",
         );
       }
       return {
