@@ -3,7 +3,7 @@ import { PNG } from "pngjs";
 import { labelExperiment } from "../intelligence/vision-experiment.js";
 import { labelStudyConfig } from "../intelligence/label-study.js";
 
-const model = "@cf/google/gemma-4-26b-a4b-it";
+import { gemmaModel as model } from "./cloudflare-preflight.js";
 // A trusted operator supplies a fresh account snapshot for each attempt.
 // This is a stop condition, not a prediction of image token consumption.
 function admit(snapshot, account, previous, now) {

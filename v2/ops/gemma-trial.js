@@ -1,7 +1,7 @@
 // Node study only. Never import this in the public app.
 import { cloudflareStudy } from "./cloudflare-vision.js";
 import { readFacts } from "../label-facts.js";
-const model = "@cf/google/gemma-4-26b-a4b-it";
+import { gemmaModel as model } from "./cloudflare-preflight.js";
 const norm = (s) =>
   typeof s === "string" ? s.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
 export function scoreFields(doc, expected) {

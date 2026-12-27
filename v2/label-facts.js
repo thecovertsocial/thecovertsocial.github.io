@@ -3,19 +3,26 @@ export const labelHints = (text) => readFacts(text).hints;
 export function readFacts(text) {
   let ambiguous = false;
   const fields = {};
-  const source = String(text).slice(0, 600);
+  // A line break frequently separates a caption from the value. Only
+  // reverse a proof line if the whole line is an explicit caption/value.
+  const source = String(text)
+    .slice(0, 600)
+    .replace(
+      /^[ \t]*proof[ \t]*[:#][ \t]*(?:\r?\n[ \t]*)?(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*$/gim,
+      "$1 proof",
+    );
   // Only an explicit release marker qualifies. Founding and bottling dates
   // and the numbers in ordinary "small batch" text are not identifiers.
   const years = new Set(
     [
       ...source.matchAll(
-        /\brelease(?:d)?(?:\s+year)?[ :#-]+((?:19|20)\d{2})\b/gi,
+        /\brelease(?:d)?(?:\s+year)?[\s:#-]+((?:19|20)\d{2})\b(?![./-]\d)/gi,
       ),
     ].map((m) => m[1]),
   );
   const batches = new Set();
   for (const m of source.matchAll(
-    /\bbatch[ \t]+((?:no\.?|number|#)[ \t]*|)([a-z0-9]+(?:-[a-z0-9]+)*)\b/gi,
+    /\bbatch\b[\s:]*(?:(no\.?|number|#)[\s:]*)?([a-z0-9]+(?:-[a-z0-9]+)*)\b/gi,
   )) {
     const id = m[2].toUpperCase();
     if (/\bsmall\s+$/i.test(source.slice(0, m.index)) && !m[1]) continue;
@@ -43,14 +50,24 @@ export function readFacts(text) {
     if (values.size > 1) ambiguous = true;
     if (values.size === 1 && v > 0 && v <= max) fields[field] = String(v);
   }
-  unique("age", /\b(\d{1,2})[ -]*(?:years?|yrs?|yo|y)\b/gi, (v) => v, 99);
+  unique(
+    "age",
+    /(?<!\d[.,])\b(\d{1,2})[\s-]*(?:years?|yrs?|yo|y)\b/gi,
+    (v) => v,
+    99,
+  );
   unique(
     "abv",
-    /\b(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:alc|abv|vol)\b/gi,
+    /(?<!\d[.,])\b(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:alc|abv|vol)\b/gi,
     (v) => v,
     100,
   );
-  unique("proof", /\b(\d{1,3}(?:[.,]\d{1,2})?)\s*proof\b/gi, (v) => v, 200);
+  unique(
+    "proof",
+    /(?<!\d[.,])\b(\d{1,3}(?:[.,]\d{1,2})?)\s*proof\b/gi,
+    (v) => v,
+    200,
+  );
   unique(
     "size",
     /\b(\d{1,4}(?:[.,]\d+)?)\s*(ml|cl|l)\b/gi,

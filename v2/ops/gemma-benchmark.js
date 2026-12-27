@@ -10,6 +10,7 @@ import { build } from "esbuild";
 import { verifyCatalog } from "../intelligence/research.js";
 import { createRecognizer } from "../intelligence/recognition.js";
 import { trial, localScore } from "./gemma-trial.js";
+import { preflight } from "./cloudflare-preflight.js";
 const [dir, mode] = process.argv.slice(2);
 const live = mode === "--live";
 if (!dir || (mode && !live))
@@ -22,6 +23,11 @@ if (live && (!process.stdin.isTTY || !token || !account))
   throw Error(
     "Live mode requires interactive quota checks and secure credentials",
   );
+if (live) {
+  const report = await preflight({ account, token });
+  if (report.model !== "listed")
+    throw Error("Preflight failed. Run the read-only Cloudflare check.");
+}
 const cases = [
   {
     id: "smoke",

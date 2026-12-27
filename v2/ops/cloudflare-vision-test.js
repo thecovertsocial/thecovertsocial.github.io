@@ -4,12 +4,72 @@ import { crc32, gunzipSync } from "node:zlib";
 import { verifyFeeds } from "../intelligence/feeds.js";
 import { indexPrices } from "../intelligence/listings.js";
 import { cloudflareStudy } from "./cloudflare-vision.js";
+import { preflight } from "./cloudflare-preflight.js";
 import { trial as compareTrial, scoreFields } from "./gemma-trial.js";
 
 export async function checkCloudflare(recognize, trial) {
   const find = indexPrices(JSON.parse(gunzipSync(verifyFeeds())).prices);
   const model = "@cf/google/gemma-4-26b-a4b-it";
   const account = "a".repeat(32);
+  const probe = async (overrides = {}, response = [{ name: model }]) => {
+    const urls = [];
+    const report = await preflight({
+      account,
+      token: "fixture-only",
+      request: async (url, init) => {
+        assert.equal(init.method, "GET");
+        assert.equal(init.redirect, "error");
+        assert.equal(init.headers.authorization, "Bearer fixture-only");
+        assert.equal(init.body, undefined);
+        urls.push(url);
+        return Response.json({
+          success: true,
+          result: urls.length === 1 ? { status: "active" } : response,
+        });
+      },
+      ...overrides,
+    });
+    assert(
+      !JSON.stringify(report).includes(account) &&
+        !JSON.stringify(report).includes("fixture-only"),
+    );
+    assert.equal(report.inference, false);
+    return { urls, report };
+  };
+  const ok = await probe();
+  assert.equal(ok.report.model, "listed");
+  assert.deepEqual(ok.urls, [
+    "https://api.cloudflare.com/client/v4/user/tokens/verify",
+    "https://api.cloudflare.com/client/v4/accounts/" +
+      account +
+      "/ai/models/search?search=gemma-4-26b-a4b-it",
+  ]);
+  for (const id of [undefined, "../wrong", " "])
+    assert.equal((await probe({ account: id })).urls.length, 1);
+  assert.equal((await probe({ token: undefined })).urls.length, 0);
+  assert.equal(
+    (await probe({}, [{ name: model + "-other" }])).report.model,
+    "unverified",
+  );
+  assert.equal(
+    (
+      await probe({}, [
+        {
+          name: model,
+          properties: [{ property_id: "vision", value: "false" }],
+        },
+      ])
+    ).report.model,
+    "vision unavailable",
+  );
+  for (const request of [
+    () => {
+      throw Error("fixture-only");
+    },
+    () => new Response("fixture-only", { status: 403 }),
+    () => Response.json({ success: true, result: { status: "expired" } }),
+  ])
+    assert.equal((await probe({ request })).report.model, "unchecked");
   const crop = PNG.sync.write({
     width: 48,
     height: 26,

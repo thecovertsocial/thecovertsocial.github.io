@@ -8,6 +8,31 @@ import { indexPrices } from "./intelligence/listings.js";
 import { readFacts } from "./label-facts.js";
 import { reference } from "./reference.js";
 const lookup = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
+assert.deepEqual(
+  readFacts(
+    "BATCH NO.\nC923\nRELEASE YEAR:\n2023\nAGED 12\nYEARS\nProof: 133.2\n66.6% ABV",
+  ).hints,
+  {
+    edition: "Batch C923",
+    year: "2023",
+    age: "12",
+    proof: "133.2",
+    abv: "66.6",
+  },
+);
+assert.equal(readFacts("Batch#8").hints.edition, "Batch 8");
+assert(readFacts("Proof: 110\n90 proof").ambiguous);
+assert(readFacts("Batch #A123\nBatch No.\nB524").ambiguous);
+assert.deepEqual(readFacts("Barrel Proof 750 mL").hints, { size: "750" });
+assert.deepEqual(readFacts("Small Batch\n90 PROOF").hints, { proof: "90" });
+for (const text of [
+  "10.5 years",
+  "Proof: $52.99",
+  "Release 2024-01-02",
+  "112.001 proof",
+  "55.001% ABV",
+])
+  assert.deepEqual(readFacts(text).hints, {});
 assert.equal(
   lookup(
     {},

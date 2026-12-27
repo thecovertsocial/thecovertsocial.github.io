@@ -93,7 +93,7 @@ export function reviewLabel(response, transcript, recognize) {
       if (
         !observed ||
         observed !== facts.hints[field] ||
-        !/^(?:release(?:d)?(?: year)?[ :#-]+(?:19|20)\d{2}|batch\s+(?:(?:no\.?|number|#)\s*)?[a-z0-9-]+)$/i.test(
+        !/^(?:release(?:d)?(?: year)?[ :#-]+(?:19|20)\d{2}|batch\b[\s:]*(?:(?:no\.?|number|#)[\s:]*)?[a-z0-9-]+)$/i.test(
           v,
         )
       )
