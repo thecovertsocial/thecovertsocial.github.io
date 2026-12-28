@@ -55,8 +55,12 @@ export function livePanel(form) {
       const data = res.ok ? await res.json() : null;
       if (current(n))
         status.textContent = data?.ready
-          ? "Live test available. You’ll approve each upload."
-          : "Live analysis unavailable. You can still scan offline.";
+          ? "Live test available until " +
+            new Date(data.expires).toLocaleString() +
+            ". You’ll approve each upload."
+          : data?.expires && data.expires <= Date.now()
+            ? "Live test expired. You can still scan offline."
+            : "Live analysis unavailable. You can still scan offline.";
     } catch {
       if (current(n))
         status.textContent = "Offline. You can still scan on this device.";
@@ -102,14 +106,20 @@ export function livePanel(form) {
     } catch {}
     if (!current(n)) return;
     if (!text) return fallback("", "No readable text. Nothing was sent.");
-    let ready = false;
+    let ready = false,
+      expires = 0;
     try {
       const check = await fetch("./gemma-review", {
         cache: "no-store",
         redirect: "error",
         signal: AbortSignal.timeout(5000),
       });
-      ready = check.ok && (await check.json()).ready === true;
+      const session = check.ok ? await check.json() : null;
+      expires = session?.expires;
+      ready =
+        session?.ready === true &&
+        Number.isSafeInteger(expires) &&
+        expires > Date.now();
     } catch {}
     if (!current(n)) return;
     if (!ready)
@@ -118,6 +128,8 @@ export function livePanel(form) {
       "Nothing sent yet. Sending shares this crop and its OCR text with the private preview server. Only the pictured crop goes to Cloudflare Workers AI for Gemma analysis.";
     button("Send this crop to Cloudflare", async () => {
       if (!current(n)) return;
+      if (Date.now() >= expires)
+        return fallback(text, "Live test expired. Nothing was sent.");
       review.replaceChildren();
       status.textContent = "Checking this label with Cloudflare…";
       request = new AbortController();
