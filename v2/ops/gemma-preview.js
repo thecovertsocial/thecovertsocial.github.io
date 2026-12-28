@@ -1,0 +1,109 @@
+// Node only. No provider text, reference answers or credentials in the lab.
+import { readReply } from "./cloudflare-vision.js";
+import { labelStudyConfig } from "../intelligence/label-study.js";
+import { readFacts } from "../label-facts.js";
+
+const fields = labelStudyConfig.responseSchema
+  .toJSON()
+  .required.filter((k) => !["ambiguous", "evidence"].includes(k));
+const clean = (s) =>
+  typeof s === "string" &&
+  s.length > 0 &&
+  s.length <= 100 &&
+  s.trim() === s &&
+  !/[\p{C}<>]|https?:/iu.test(s);
+const compact = (s) =>
+  s
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+function quoted(doc) {
+  if (
+    !doc ||
+    Object.keys(doc).length !== fields.length + 2 ||
+    !Array.isArray(doc.ambiguous) ||
+    doc.ambiguous.length ||
+    !Array.isArray(doc.evidence) ||
+    doc.evidence.length > 12 ||
+    !doc.evidence.every(clean) ||
+    !clean(doc.brand)
+  )
+    return false;
+  return fields.every(
+    (k) =>
+      doc[k] === null ||
+      (clean(doc[k]) &&
+        (doc.evidence.includes(doc[k]) ||
+          (["brand", "expression"].includes(k) &&
+            doc.expression &&
+            doc.evidence.includes(doc.brand + " " + doc.expression)))),
+  );
+}
+function unique(recognize, text) {
+  if (!text?.trim() || text.length > 600 || readFacts(text).ambiguous) return;
+  const r = recognize({}, text);
+  if (r.multiple || r.conflict || r.needsYear || r.candidates.length !== 1)
+    return;
+  const c = r.candidates[0];
+  if (!c.id || c.brandOnly || c.family || c.conflicts?.length) return;
+  return c;
+}
+export async function previewReview(response, text, recognize, catalogId) {
+  let reason = "provider";
+  try {
+    const reply = await readReply(response, () => {}, catalogId, true);
+    return previewFields(JSON.parse(reply), text, recognize);
+  } catch {
+    return { reason };
+  }
+}
+export function previewFields(doc, text, recognize) {
+  const reason = "schema";
+  try {
+    if (!quoted(doc)) return { reason };
+    // Do not infer a vintage or batch. Keep unsupported numbers out of the form.
+    if (doc.releaseYear || doc.batch) return { reason: "release" };
+    const local = unique(recognize, text);
+    if (!local) return { reason: "local" };
+    const hosted = unique(
+      recognize,
+      fields
+        .map((k) => doc[k])
+        .filter(Boolean)
+        .join("\n"),
+    );
+    if (!hosted || hosted.id !== local.id) return { reason: "disagreement" };
+    // Both readings must support this producer. Token spacing, case and
+    // punctuation can vary. Recognition, not substring overlap, decides ID.
+    const brand = compact(doc.brand);
+    if (brand.length < 4 || !compact(local.label).includes(brand))
+      return { reason: "brand" };
+    const hints = readFacts(text).hints;
+    const details = {
+      name: local.label.replaceAll(" · ", " "),
+      brand: local.fields.brand,
+      category: local.fields.category,
+    };
+    for (const k of ["age", "proof", "abv", "size"]) {
+      if (!doc[k]) continue;
+      const value = readFacts(doc[k]).hints[k];
+      if (!value) continue;
+      if ([hints[k], local.fields[k]].some((v) => v && +v !== +value))
+        return { reason: "conflict" };
+      if (hints[k] === value) details[k] = value;
+    }
+    return { id: local.id, details };
+  } catch {
+    return { reason };
+  }
+}
+
+// Select browser-safe fields explicitly. The lab receives only a public
+// re-encoded crop, attribution and proposed catalog fields.
+export function practiceSample(item, reference, review) {
+  return {
+    png: item.png,
+    source: reference.source,
+    details: review.details ?? null,
+  };
+}

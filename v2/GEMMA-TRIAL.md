@@ -4,6 +4,35 @@
 
 The owner verified Workers Free, no payment method, Gemma 4 26B A4B IT vision availability and the daily free allocation. The managed HTTP secret works with the ordinary Bearer header and Node 24 environment proxy. Live token verification and the account's exact model search both returned HTTP 200. The token is active and the model is listed. The operator confirmed one successful inference in account analytics. The second request yielded a raw score. The hosted review remains unverified. Cloudflare denied the account-scoped GraphQL query for today's aggregate `aiInferenceAdaptiveGroups.sum.totalNeurons` even though the HTTP transport returned 200. The initial read-only checks used no inference. The browser app continues to use offline recognition. Only the separate Node study can call Gemma. This supersedes the transport status in [the earlier handoff](HOSTED-VISION.md).
 
+## Private lab after f2565c3 · 28 December 2026 UTC
+
+Use **Add bottle → Try Gemma • public labels** in the lab. Pick a crop, compare the proposed catalog fields against it, then choose **Confirm and fill draft**. Saving is separate and stays in the temporary lab inventory. Changing the form invalidates the suggestion. Camera and photo library scans continue to run locally. This is a replay of fresh hosted readings on approved public examples. No browser upload route exists.
+
+### What changed
+
+[Cloudflare's REST documentation](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) selects the model in the authenticated URL. The account's model schema requires `id`, `object`, `created`, `model` and `choices` for the synchronous completion. The model field is a string described as “The model used for the chat completion.” It has no documented equality or suffix rule. One pinned request configuration again yielded two IDs. Two photos returned the canonical name. The other ten photos and synthetic control shared one suffixed ID. No evidence establishes the internal routing reason or proves the two names are aliases.
+
+Only the preview accepts the canonical ID or the fingerprint of that one observed full string as eligible for human review. A different suffix, unexpected model, incomplete completion, malformed fields or tool invocation cannot qualify. An identifier match cannot authenticate an arbitrary reply. Keep the direct account route, model preflight and no redirects. Ordinary study mode still requires the canonical name.
+
+The earlier exact phrase test withheld every crop, eight on brand and four on expression. For example, local OCR clipped Rebel to four letters and joined words on Talisker. The new check runs each transcript independently through the same pinned catalog. Both must return one concrete, identical ID. The brand must fit the catalog label. The model must quote its fields. Unresolved ambiguity, unsupported releases and conflicting measured facts block the proposal. Measurements are filled only when independently corroborated. The draft uses catalog wording, never arbitrary model text. Two readings can still share a catalog error.
+
+### Full flow on the same 12 public crops
+
+| Outcome | Photos |
+| --- | ---: |
+| Correct catalog ID, browser confirmation and temporary save | 4 |
+| Incorrect confirmed ID | 0 |
+| Uncertain with reference ID | 7 |
+| Uncertain without reference ID | 1 |
+
+Bulleit Bourbon, Rebel 100, Talisker Port Ruighe and Balvenie DoubleWood 12 completed. Both Jack Daniel’s crops, Wild Turkey, Pendleton, WhistlePig and Glenfarclas lacked a unique local match. Maker’s Mark 46 and the unscored Bulleit Barrel Strength lacked agreement. The latter is excluded from correctness rates. The four proposals are a subset of the five correct offline rankings. This exercise demonstrates review coverage on known examples and does not establish an accuracy gain.
+
+The existing connector sent a generated control and 12 hash-checked public label crops to direct Workers AI on Workers Free. The control matched all six fields. Usage reported by these 13 calls was 97.5455 Neurons after the UTC reset. No account-wide reading was available. The parsed responses were replayed locally through the preview validator and trial adapter without another inference. Connector replay does not measure original HTTP headers or latency. Browser checks confirmed all four drafts, saved them, checked the eight withheld cases and exercised stale edits and unavailable data.
+
+### Reproducing the lab
+
+Build the gift reader and private lab first. With server-side credentials configured, the optional interactive command `node ops/gemma-benchmark.js /path/to/reviewed-images --preview-live` uses the pinned crops below, asks for the current free allocation and individual consent, and prepares `lab-dist/gemma-practice.json` only after a complete run. The connector run used the same request builder and validator separately without binding credentials to Node. No API key belongs in the browser. Only public crops, attribution and filtered catalog details are in the ignored practice file. Rebuilding the lab clears that file. With the local lab running, `node ops/gemma-lab-test.js` tests the confirmation path without inference. The following entries describe earlier runs.
+
 ## Expanded comparison after 291f84f
 
 On 27 December 2026 the connected account received one generated control and 12 public label crops through direct Workers AI. The configured model was `@cf/google/gemma-4-26b-a4b-it` in the URL and body throughout. The [model documentation](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) and the account's `ai/models/schema` describe the request model and a required output string, `result.model` in the REST envelope. The schema describes it as “The model used for the chat completion.” It supplies no equivalence rule for suffixes.

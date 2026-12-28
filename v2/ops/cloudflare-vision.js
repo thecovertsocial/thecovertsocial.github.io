@@ -1,4 +1,5 @@
 // Server-side study only. No implicit network, token lookup or account setup.
+import { createHash } from "node:crypto";
 import { PNG } from "pngjs";
 import { labelExperiment } from "../intelligence/vision-experiment.js";
 import { labelStudyConfig } from "../intelligence/label-study.js";
@@ -67,7 +68,7 @@ function modelFailure({ result, model: outer }, catalogId) {
   return "model mismatch";
 }
 
-async function readReply(response, stage, catalogId) {
+export async function readReply(response, stage, catalogId, preview = false) {
   // Only fixed stage labels and the HTTP status may leave this parser.
   const http =
     Number.isInteger(response.status) &&
@@ -100,9 +101,27 @@ async function readReply(response, stage, catalogId) {
     stage(http + " invalid result object");
     throw Error("Invalid result");
   }
+  if (
+    preview &&
+    (result.object !== "chat.completion" ||
+      typeof result.id !== "string" ||
+      !result.id.trim() ||
+      !Number.isSafeInteger(result.created))
+  )
+    throw Error("Invalid completion metadata");
   const choice = result.choices?.[0],
     message = choice?.message;
-  if (result.model !== model) {
+  // Pin only the full ID repeatedly observed on the direct route. This
+  // fingerprint limits preview eligibility, it cannot attest backend identity.
+  const variant =
+    preview === true &&
+    typeof result.model === "string" &&
+    result.model.startsWith(model + "-") &&
+    /^[a-z]{8}$/.test(result.model.slice(model.length + 1)) &&
+    result.model !== catalogId &&
+    createHash("sha256").update(result.model).digest("hex") ===
+      "4ca2c82dcf9cc239db76d832cfc387397d4f444221618ae404925280938832a2";
+  if (result.model !== model && !variant) {
     stage(http + " " + modelFailure(envelope, catalogId));
     throw Error("Invalid model");
   }
@@ -132,9 +151,35 @@ async function readReply(response, stage, catalogId) {
   return message.content;
 }
 
+export function gemmaBody(instruction, png) {
+  const text =
+    instruction +
+    " Return only one JSON object. Include " +
+    fields.join(", ") +
+    " as strings or null, and evidence and ambiguous as arrays of strings. No additional keys. Always include every key. Use JSON null for absent fields and [] for no ambiguity. In evidence repeat each non-null field value as a separate identical string, including brand and expression separately even when on one line. Do not combine values or add field names.";
+  return JSON.stringify({
+    model,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text },
+          { type: "image_url", image_url: { url: cropURL(png) } },
+        ],
+      },
+    ],
+    response_format: { type: "json_object" },
+    chat_template_kwargs: { enable_thinking: false },
+    max_tokens: 500,
+    temperature: 0,
+    stream: false,
+  });
+}
+
 export function cloudflareStudy({
   account,
   authorizedFetch,
+  preview = false,
   maxRequests,
   catalogId,
   readQuota,
@@ -161,28 +206,7 @@ export function cloudflareStudy({
         typeof authorizedFetch !== "function"
       )
         throw Error("Study disabled");
-      const text =
-        instruction +
-        " Return only one JSON object. Include " +
-        fields.join(", ") +
-        " as strings or null, and evidence and ambiguous as arrays of strings. No additional keys. Always include every key. Use JSON null for absent fields and [] for no ambiguity. In evidence repeat each non-null field value as a separate identical string, including brand and expression separately even when on one line. Do not combine values or add field names.";
-      const body = JSON.stringify({
-        model,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text },
-              { type: "image_url", image_url: { url: cropURL(png) } },
-            ],
-          },
-        ],
-        response_format: { type: "json_object" },
-        chat_template_kwargs: { enable_thinking: false },
-        max_tokens: 500,
-        temperature: 0,
-        stream: false,
-      });
+      const body = gemmaBody(instruction, png);
       const url =
         "https://api.cloudflare.com/client/v4/accounts/" +
         account +
@@ -205,7 +229,7 @@ export function cloudflareStudy({
         headers: { "content-type": "application/json" },
         body,
       });
-      const reply = await readReply(response, stage, catalogId);
+      const reply = await readReply(response, stage, catalogId, preview);
       signal.throwIfAborted();
       // Optional offline scorer never forwards provider text to the app.
       stage("label JSON");

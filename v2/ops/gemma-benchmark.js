@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 // Run in v2 after building gift-dist. No network access by default.
-import { readFileSync, readdirSync } from "node:fs";
+import { practiceSample } from "./gemma-preview.js";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
@@ -14,10 +15,11 @@ import { trial, localScore } from "./gemma-trial.js";
 import { gemmaModel, preflight } from "./cloudflare-preflight.js";
 import { photoScore } from "./photo-score.js";
 const [dir, mode] = process.argv.slice(2);
-const expanded = mode === "--offline-crops";
+const preview = mode === "--preview-live";
+const expanded = mode === "--offline-crops" || preview;
 const suite = dir === "--synthetic-suite";
 const syntheticOnly = suite || dir === "--synthetic";
-const live = mode === "--live";
+const live = mode === "--live" || preview;
 if (
   !dir ||
   (mode && !live && !expanded) ||
@@ -25,7 +27,7 @@ if (
   process.argv.length > 4
 )
   throw Error(
-    "Expected --synthetic, --synthetic-suite or photo directory and optional --live or --offline-crops",
+    "Expected --synthetic, --synthetic-suite or photo directory and optional --live or --offline-crops or --preview-live",
   );
 const account = process.env.CLOUDFLARE_ACCOUNT_ID,
   token = process.env.CLOUDFLARE_API_TOKEN;
@@ -78,7 +80,14 @@ const cases = [
 ];
 // Each additional control changes one printed detail of the same family.
 const selected = expanded
-  ? JSON.parse(readFileSync("ops/gemma-crops.json"))
+  ? [
+      ...(preview ? [cases[0]] : []),
+      ...JSON.parse(readFileSync("ops/gemma-crops.json")).map((item) => ({
+        ...item,
+        id: item.code,
+        expected: {},
+      })),
+    ]
   : suite
     ? [
         cases[0],
@@ -189,7 +198,7 @@ try {
       },
       { src, crop: item.crop, expected: item.expected },
     );
-    if (expanded) {
+    if (expanded && !preview) {
       const { ids } = refs.find((r) => r.code === item.code);
       console.log(item.code, photoScore(recognize, ids, pixels.text));
       continue;
@@ -214,9 +223,11 @@ if (live) {
   const ui = createInterface({ input: process.stdin, output: process.stdout });
   try {
     let baseline;
+    const samples = [];
     const compare = trial({
       account,
       token,
+      preview,
       request: fetch,
       catalogId,
       maxRequests: prepared.length,
@@ -255,7 +266,11 @@ if (live) {
         consent: true,
         rightsCleared: true,
       });
-      console.log(item.id, "Gemma", result);
+      if (preview && item.code) {
+        const ref = refs.find((r) => r.code === item.code);
+        samples.push(practiceSample(item, ref, result.proposal));
+        console.log(item.id, result.proposal.reason || "review");
+      } else console.log(item.id, "Gemma", result);
       if (
         item.id === "smoke" &&
         (result.raw.ambiguous ||
@@ -264,6 +279,8 @@ if (live) {
       )
         throw Error("Synthetic check failed");
     }
+    if (preview && samples.length === prepared.length - 1)
+      writeFileSync("lab-dist/gemma-practice.json", JSON.stringify(samples));
   } finally {
     ui.close();
   }

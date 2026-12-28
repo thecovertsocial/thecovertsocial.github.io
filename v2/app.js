@@ -823,6 +823,8 @@ function edit(x) {
   const form = $("#editor");
   if (__GIFT_MODE__) {
     attachCatalog(form, !x, () => showPrices(form));
+    if (__GIFT_MODE__ === "lab" && !x)
+      import("./scan-lab.js").then(({ practice }) => practice(form));
     form.addEventListener("gift:catalog-error", () => signal("catalog"));
     form.addEventListener("gift:lookup", (e) =>
       identify(e.detail, true).catch((err) => toast(err.message)),

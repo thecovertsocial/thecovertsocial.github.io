@@ -1,4 +1,5 @@
 // Node study only. Never import this in the public app.
+import { previewFields } from "./gemma-preview.js";
 import { cloudflareStudy } from "./cloudflare-vision.js";
 import { labelStudyConfig } from "../intelligence/label-study.js";
 import { readFacts } from "../label-facts.js";
@@ -40,13 +41,15 @@ export function trial({
   recognize,
   maxRequests,
   catalogId,
+  preview = false,
 }) {
   if (!/^[a-f0-9]{32}$/.test(account || "") || !token || /\s/.test(token))
     throw Error("Missing account or credential");
   let current, raw, started;
-  let stage, rejection;
+  let stage, rejection, proposal;
   const study = cloudflareStudy({
     maxRequests,
+    preview,
     catalogId,
     onReject(reason) {
       rejection = reason;
@@ -80,6 +83,8 @@ export function trial({
     },
     scoreReply(reply) {
       const parsed = JSON.parse(reply);
+      if (preview && current.code)
+        proposal = previewFields(parsed, current.text, recognize);
       stage = "label fields";
       if (
         !parsed ||
@@ -119,6 +124,7 @@ export function trial({
     if (busy || done) throw Error("Study closed");
     busy = true;
     current = item;
+    proposal = undefined;
     raw = null;
     rejection = null;
     stage = "local checks";
@@ -143,6 +149,7 @@ export function trial({
       }
       return {
         raw,
+        ...(proposal ? { proposal } : {}),
         reviewStatus: review.observations.brand
           ? "accepted"
           : rejection || "withheld",

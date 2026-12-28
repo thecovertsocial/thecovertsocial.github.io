@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { photoScore, transcriptionScore } from "./photo-score.js";
+import { previewReview, previewFields } from "./gemma-preview.js";
 import { PNG } from "pngjs";
 import { crc32, gunzipSync } from "node:zlib";
 import { verifyFeeds } from "../intelligence/feeds.js";
@@ -164,6 +165,75 @@ export async function checkCloudflare(recognize, trial) {
       errors: [],
       result: { model: id, choices },
     });
+  const sampleCandidate = {
+    id: "1",
+    label: "Example Reserve",
+    fields: { brand: "Example", category: "Bourbon", proof: "100" },
+  };
+  const example = rank(sampleCandidate);
+  const completion = (model) =>
+    Response.json({
+      success: true,
+      errors: [],
+      result: {
+        id: "test",
+        created: 1,
+        object: "chat.completion",
+        model,
+        choices: [
+          {
+            ...choice,
+            message: { ...choice.message, content: JSON.stringify(scoringDoc) },
+          },
+        ],
+      },
+    });
+  assert.equal(
+    (await previewReview(completion(model), "EXAM PLE", example)).id,
+    "1",
+  );
+  for (const name of [
+    model + "-abcdefgh",
+    model + "-experimental",
+    null,
+    "another",
+  ]) {
+    assert.equal(
+      (await previewReview(completion(name), "Example", example)).reason,
+      "provider",
+    );
+  }
+  assert.equal(
+    (await previewReview(reply(), "Example", example)).reason,
+    "provider",
+  );
+  for (const change of [
+    { ambiguous: ["age"] },
+    { extra: 1 },
+    { evidence: [] },
+    { brand: "Other", evidence: ["Other"] },
+    { proof: "120 proof", evidence: ["Example", "120 proof"] },
+    { batch: "Batch A", evidence: ["Example", "Batch A"] },
+  ]) {
+    assert.equal(
+      previewFields({ ...scoringDoc, ...change }, "Example", example).details,
+      undefined,
+    );
+  }
+  assert.equal(
+    previewFields(
+      scoringDoc,
+      "Example",
+      rank({ ...sampleCandidate, family: true }),
+    ).reason,
+    "local",
+  );
+  assert.equal(
+    previewFields(scoringDoc, "local", (_, t) => ({
+      candidates: [{ ...sampleCandidate, id: t }],
+    })).reason,
+    "disagreement",
+  );
   const calls = [];
   const quota = () => ({
     account,
