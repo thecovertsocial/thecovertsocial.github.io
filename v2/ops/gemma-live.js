@@ -11,6 +11,7 @@ import { previewReview } from "./gemma-preview.js";
 
 export function liveLab({
   origin,
+  allowLoopback = false,
   credentials,
   request = fetch,
   now = Date.now,
@@ -35,7 +36,17 @@ export function liveLab({
       });
       res.end(JSON.stringify(value));
     };
+    // Cloud Desktop and owner SSH forwarding connect through loopback.
+    // Do not trust forwarded headers or an external request with a local Host.
+    const local =
+      allowLoopback &&
+      req.socket.remoteAddress === "127.0.0.1" &&
+      req.headers.host === "127.0.0.1:3002" &&
+      !req.headers.forwarded &&
+      !req.headers["x-forwarded-for"] &&
+      !req.headers["x-forwarded-host"];
     if (
+      !local &&
       req.headers.host !== new URL(origin).host &&
       req.headers.host !== new URL(origin).hostname + ":443" &&
       req.headers.host !== new URL(origin).hostname + ":3002"
@@ -48,7 +59,7 @@ export function liveLab({
       });
     if (
       req.method !== "POST" ||
-      req.headers.origin !== origin ||
+      req.headers.origin !== (local ? "http://127.0.0.1:3002" : origin) ||
       req.headers["x-label-consent"] !== "cloudflare-once" ||
       req.headers["content-type"] !== "application/json" ||
       (req.headers["sec-fetch-site"] &&
@@ -155,5 +166,9 @@ export async function configuredLab(host) {
       credentials = null;
     }
   } else credentials = null;
-  return liveLab({ origin: "https://" + host, credentials });
+  return liveLab({
+    origin: "https://" + host,
+    credentials,
+    allowLoopback: true,
+  });
 }

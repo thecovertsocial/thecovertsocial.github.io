@@ -28,6 +28,34 @@ try {
       404,
     );
   }
+  if (port === 3002) {
+    const endpoint = origin + "/gemma-review";
+    const status = await fetch(endpoint);
+    if (status.ok) {
+      assert.equal(typeof (await status.json()).ready, "boolean");
+      const headers = {
+        "content-type": "application/json",
+        "x-label-consent": "cloudflare-once",
+      };
+      for (const origin of ["https://example.org", "http://localhost:3002"]) {
+        assert.equal(
+          (
+            await fetch(endpoint, {
+              method: "POST",
+              headers: { ...headers, origin },
+              body: "{}",
+            })
+          ).status,
+          403,
+        );
+      }
+      assert.equal(
+        (await fetch(endpoint, { headers: { "X-Forwarded-For": "192.0.2.1" } }))
+          .status,
+        403,
+      );
+    } else assert.equal(status.status, 404);
+  }
   let fail = false;
   await page.route("**/*", (r) => {
     if (
