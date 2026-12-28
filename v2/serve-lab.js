@@ -5,7 +5,9 @@ const dir = new URL("./lab-dist/", import.meta.url);
 const host = process.env.CODEX_PREVIEW_HOST;
 if (host && !/^[a-zA-Z0-9.-]+--preview\.chatgpt\.site$/.test(host))
   throw Error("Invalid preview host");
+const port = process.argv[2] === "3001" ? 3001 : 3000;
 const mime = {
+  json: "application/json; charset=utf-8",
   html: "text/html; charset=utf-8",
   js: "text/javascript",
   wasm: "application/wasm",
@@ -22,7 +24,7 @@ createServer((req, res) => {
     !["GET", "HEAD"].includes(req.method) ||
     !readdirSync(dir).includes(file) ||
     !/^[\w.-]+$/.test(file) ||
-    ![host, "localhost:3000", "127.0.0.1:3000"]
+    ![host, "localhost:" + port, "127.0.0.1:" + port]
       .filter(Boolean)
       .includes(req.headers.host)
   ) {
@@ -44,4 +46,4 @@ createServer((req, res) => {
     res.writeHead(503);
     res.end();
   }
-}).listen(3000, host ? "0.0.0.0" : "127.0.0.1");
+}).listen(port, host ? "0.0.0.0" : "127.0.0.1");

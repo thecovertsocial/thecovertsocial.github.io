@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { photoScore, transcriptionScore } from "./photo-score.js";
-import { previewReview, previewFields } from "./gemma-preview.js";
+import { previewReview, previewFields, repairClip } from "./gemma-preview.js";
 import { PNG } from "pngjs";
 import { crc32, gunzipSync } from "node:zlib";
 import { verifyFeeds } from "../intelligence/feeds.js";
@@ -10,6 +10,31 @@ import { preflight } from "./cloudflare-preflight.js";
 import { trial as compareTrial, scoreFields } from "./gemma-trial.js";
 
 export async function checkCloudflare(recognize, trial) {
+  const short = "PENDLETO\nWHISKY";
+  const full = "PENDLETON\nWHISKY";
+  assert.equal(
+    repairClip(short, full, recognize).toLowerCase(),
+    full.toLowerCase(),
+  );
+  for (const retry of [
+    "PENDLETON",
+    "PENDLETON\nWHISKY\n44% ABV",
+    "TALISKER\nWHISKY",
+  ]) {
+    assert.equal(repairClip(short, retry, recognize), short);
+  }
+  const scotch =
+    "Glenfarla\nHIGHLAND\nSINGLEMALT\nSCOTCH WHISKY\nYEARS\n12\nAGED";
+  const complete = scotch.replace("Glenfarla", "Glenfarclas");
+  assert.equal(repairClip(scotch, complete, recognize), complete);
+  assert.equal(
+    repairClip(scotch, complete.replace("12", "15"), recognize),
+    scotch,
+  );
+  assert.equal(
+    repairClip(scotch.replace("YEARS", ""), complete, recognize),
+    scotch.replace("YEARS", ""),
+  );
   const ids = ["1"];
   const rank = (candidate) => () => ({ candidates: [candidate] });
   const exact = rank({ id: "1" });

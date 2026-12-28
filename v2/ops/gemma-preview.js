@@ -107,3 +107,69 @@ export function practiceSample(item, reference, review) {
     details: review.details ?? null,
   };
 }
+
+// Only complete a clipped single-word producer. Preserve the original text
+// and all numbers. A rescan cannot replace a concrete or conflicting result.
+export function repairClip(text, retry, recognize) {
+  const first = recognize({}, text);
+  if (
+    !text.trim() ||
+    first.multiple ||
+    first.needsYear ||
+    first.conflict ||
+    first.candidates.some((c) => !c.brandOnly) ||
+    first.candidates.length > 1
+  )
+    return text;
+  const next = unique(recognize, retry);
+  if (!next) return text;
+  const brand = next.fields.brand.toLowerCase();
+  if (
+    !/^[a-z]{8,}$/.test(brand) ||
+    first.candidates.some((c) => c.fields.brand.toLowerCase() !== brand)
+  )
+    return text;
+  // A missed internal letter also requires a repeated age on both
+  // readings and a long matching prefix. Never infer or repair a number.
+  const repeatedAge =
+    next.fields.age &&
+    [text, retry].every(
+      (t) =>
+        t.split("\n").includes(String(next.fields.age)) &&
+        /\byears?\b/i.test(t),
+    );
+  const clipped = text
+    .split("\n")
+    .find(
+      (s) =>
+        s.length >= 7 &&
+        s.length < brand.length &&
+        (brand.startsWith(s.toLowerCase()) ||
+          (repeatedAge &&
+            s.length === brand.length - 2 &&
+            s.toLowerCase().startsWith(brand.slice(0, 7)) &&
+            [...brand].some(
+              (_, i) =>
+                brand.slice(0, i) + brand.slice(i + 1, -1) === s.toLowerCase(),
+            ))),
+    );
+  if (!clipped || !retry.toLowerCase().split("\n").includes(brand)) return text;
+  const lines = retry.toLowerCase().split("\n");
+  if (
+    !text
+      .toLowerCase()
+      .split("\n")
+      .some(
+        (s) =>
+          s.length >= 5 && s !== clipped.toLowerCase() && lines.includes(s),
+      )
+  )
+    return text;
+  const numbers = (s) => JSON.stringify(s.match(/\d+(?:[.,]\d+)?/g) || []);
+  if (numbers(text) !== numbers(retry)) return text;
+  const repaired = text
+    .split("\n")
+    .map((s) => (s === clipped ? next.fields.brand : s))
+    .join("\n");
+  return unique(recognize, repaired)?.id === next.id ? repaired : text;
+}

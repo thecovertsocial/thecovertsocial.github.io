@@ -11,6 +11,7 @@ const lookup = createRecognizer(JSON.parse(gunzipSync(verifyCatalog())));
 for (const label of [
   "SOUR MASH",
   "JACK OLD BRAND SOUR MASH",
+  "DANIE JACK Old NO.N BRAND Sennessee SOURMASH WHISKEY",
   "Maker's Mark 46 French Oaked 45% ABV",
 ]) {
   assert.ok(lookup({}, label).candidates.every((c) => c.brandOnly || c.family));

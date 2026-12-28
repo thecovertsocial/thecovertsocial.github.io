@@ -14,7 +14,16 @@ try {
   page.setDefaultTimeout(5500);
   const unexpected = [];
   page.on("pageerror", (e) => unexpected.push(e.name));
-  const origin = "http://127.0.0.1:3000";
+  const port = process.argv[2] === "3001" ? 3001 : 3000;
+  const origin = "http://127.0.0.1:" + port;
+  // No uploads or inference endpoints. Exercise the server without a body.
+  for (const path of ["/", "/gemma-practice.json", "/ai/run"]) {
+    assert.equal(
+      (await fetch(origin + path, { method: "POST", redirect: "error" }))
+        .status,
+      404,
+    );
+  }
   let fail = false;
   await page.route("**/*", (r) => {
     if (

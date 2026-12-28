@@ -4,6 +4,16 @@
 
 The owner verified Workers Free, no payment method, Gemma 4 26B A4B IT vision availability and the daily free allocation. The managed HTTP secret works with the ordinary Bearer header and Node 24 environment proxy. Live token verification and the account's exact model search both returned HTTP 200. The token is active and the model is listed. The operator confirmed one successful inference in account analytics. The second request yielded a raw score. The hosted review remains unverified. Cloudflare denied the account-scoped GraphQL query for today's aggregate `aiInferenceAdaptiveGroups.sum.totalNeurons` even though the HTTP transport returned 200. The initial read-only checks used no inference. The browser app continues to use offline recognition. Only the separate Node study can call Gemma. This supersedes the transport status in [the earlier handoff](HOSTED-VISION.md).
 
+## Private replay and offline rescan after 72e6821
+
+In **Add bottle → Try Gemma • public labels**, select **Bottle 1** (Bulleit), **6** (Rebel 100), **10** (Talisker) or **12** (Balvenie). Check the proposed fields, confirm the draft, and save. Bottle 2 demonstrates a withheld result. Refreshing clears the tab inventory. The selector replays the previous 12 hosted results. The camera and library use the device scanner.
+
+The lab server supports a second private port with `node serve-lab.js 3001`. Test it with `node ops/gemma-lab-test.js 3001`. Only static test files are served. POST requests to the root, sample file and inference path returned 404. The four confirmations and eight uncertain cases passed again. The preview is isolated from the server-side live runner.
+
+The expanded study now retries clipped producer text at 3× scale with either zero or 96 pixels of white padding. The approved source rectangle and inference PNG stay unchanged. Rescanning must preserve every number, corroborate a second line and recover a single consistent candidate. An internal dropped letter also requires matching printed age evidence. Keep Jack Daniel’s variants apart when the only legible text is generic. On the same public photos, Pendleton and Glenfarclas 12 improved. The local study scored 7 exact, 0 incorrect, 4 uncertain and 1 unscored. This is a regression set, not an independent accuracy estimate. No new hosted responses were collected.
+
+Before a fresh live test, check the current UTC-day Workers Free allocation and no paid route. Use the existing authorized connection or the interactive server-side command below. The CLI checks the public source code, image digest and rectangle bounds, requires approval for each crop and stops without secure credentials. It never accepts a browser upload. Rebuilding the lab clears the replay, so preserve a verified practice file separately for any rebuild.
+
 ## Private lab after f2565c3 · 28 December 2026 UTC
 
 Use **Add bottle → Try Gemma • public labels** in the lab. Pick a crop, compare the proposed catalog fields against it, then choose **Confirm and fill draft**. Saving is separate and stays in the temporary lab inventory. Changing the form invalidates the suggestion. Camera and photo library scans continue to run locally. This is a replay of fresh hosted readings on approved public examples. No browser upload route exists.

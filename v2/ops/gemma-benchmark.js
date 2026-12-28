@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 // Run in v2 after building gift-dist. No network access by default.
-import { practiceSample } from "./gemma-preview.js";
+import { practiceSample, repairClip } from "./gemma-preview.js";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -39,6 +39,8 @@ if (live && (!process.stdin.isTTY || !token || !account))
   );
 let catalogId;
 if (live) {
+  if (preview && !readdirSync("lab-dist").includes("index.html"))
+    throw Error("Build private lab first");
   const report = await preflight({
     account,
     token,
@@ -155,6 +157,7 @@ try {
   for (const item of selected) {
     let src;
     if (item.code) {
+      if (!/^\d{13}$/.test(item.code)) throw Error("Invalid sample code");
       const bytes = readFileSync(join(dir, item.code + ".jpg"));
       if (
         createHash("sha256").update(bytes).digest("hex") !==
@@ -173,6 +176,18 @@ try {
           const img = new Image();
           img.src = src;
           await img.decode();
+          if (
+            !Array.isArray(crop) ||
+            crop.length !== 4 ||
+            !crop.every(Number.isSafeInteger) ||
+            crop[0] < 0 ||
+            crop[1] < 0 ||
+            crop[2] <= 0 ||
+            crop[3] <= 0 ||
+            crop[0] + crop[2] > img.width ||
+            crop[1] + crop[3] > img.height
+          )
+            throw Error("Invalid reviewed rectangle");
           ctx.drawImage(img, ...crop, 0, 0, canvas.width, canvas.height);
         } else {
           ctx.fillStyle = "white";
@@ -198,6 +213,52 @@ try {
       },
       { src, crop: item.crop, expected: item.expected },
     );
+    if (
+      expanded &&
+      item.code &&
+      pixels.text.split("\n").some((s) => /^[a-z]{7,}$/i.test(s))
+    ) {
+      const initial = recognize({}, pixels.text);
+      if (
+        !initial.conflict &&
+        !initial.multiple &&
+        !initial.needsYear &&
+        initial.candidates.every((c) => c.brandOnly)
+      ) {
+        for (const padding of [0, 96]) {
+          // Resize only the already approved crop, never expand the source bounds.
+          const retry = await page.evaluate(
+            async ({ png, padding }) => {
+              const img = new Image();
+              img.src = png;
+              await img.decode();
+              const canvas = document.createElement("canvas");
+              canvas.width = img.width * 3 + padding * 2;
+              canvas.height = img.height * 3 + padding * 2;
+              const ctx = canvas.getContext("2d");
+              ctx.fillStyle = "white";
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(
+                img,
+                padding,
+                padding,
+                img.width * 3,
+                img.height * 3,
+              );
+              const { readBottle } = await import("./reader.js");
+              return readBottle(canvas.toDataURL("image/png"));
+            },
+            { png: pixels.png, padding },
+          );
+          const corrected = repairClip(pixels.text, retry, recognize);
+          if (corrected !== pixels.text) {
+            pixels.text = corrected;
+            console.log(item.code, "local rescan");
+            break;
+          }
+        }
+      }
+    }
     if (expanded && !preview) {
       const { ids } = refs.find((r) => r.code === item.code);
       console.log(item.code, photoScore(recognize, ids, pixels.text));

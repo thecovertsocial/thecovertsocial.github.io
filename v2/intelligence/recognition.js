@@ -345,6 +345,17 @@ export function createRecognizer(rows) {
     ];
     for (const { r, keys, identity, brand, details } of ids) {
       if (r.conflict || mismatched(r, q)) continue;
+      // Do not fall through from an unreadable Old No. label to a
+      // different Jack Daniel's expression on generic whiskey wording.
+      if (
+        photo &&
+        identity.has("jack") &&
+        identity.has("daniels") &&
+        ((!have.has("daniels") && !have.has("gentleman")) ||
+          (identity.has("gentleman") && !have.has("gentleman")) ||
+          (identity.has("rye") && !have.has("rye")))
+      )
+        continue;
       if (makers46 && !identity.has("46")) continue;
       if (colour && !identity.has(colour)) continue;
       if (strengthStyle && !/\b(?:cask|barrel) strength\b/.test(key(r.label)))
