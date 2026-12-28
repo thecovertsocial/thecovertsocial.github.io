@@ -1,6 +1,6 @@
 // Decode on demand. Re-encoding a selected rectangle drops the source metadata.
 // The crop is used for one local scan and never replaces the collection photo.
-export function labelFocus(container, photo, scan) {
+export function labelFocus(container, photo, scan, maxEdge = 1100) {
   if (!/^data:image\/(jpeg|webp|png);base64,/.test(photo)) return;
   const panel = document.createElement("details");
   panel.className = "label-focus";
@@ -22,7 +22,7 @@ export function labelFocus(container, photo, scan) {
     const [width, height, x, y] = inputs.map((i) => i.valueAsNumber / 100);
     const w = Math.max(1, Math.round(image.naturalWidth * width));
     const h = Math.max(1, Math.round(image.naturalHeight * height));
-    const scale = Math.min(1, 1100 / Math.max(w, h));
+    const scale = Math.min(1, maxEdge / Math.max(w, h));
     canvas.width = Math.max(1, Math.round(w * scale));
     canvas.height = Math.max(1, Math.round(h * scale));
     canvas

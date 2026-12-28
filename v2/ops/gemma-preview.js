@@ -60,6 +60,20 @@ export async function previewReview(response, text, recognize, catalogId) {
 export function previewFields(doc, text, recognize) {
   const reason = "schema";
   try {
+    // Ambiguous optional measurements must never become an exact match.
+    // Check identity separately and expose only a catalog name for review.
+    if (Array.isArray(doc?.ambiguous) && doc.ambiguous.length) {
+      if (
+        !doc.ambiguous.every(
+          (k) => ["age", "size", "proof", "abv"].includes(k) && doc[k] === null,
+        )
+      )
+        return { reason: "ambiguous" };
+      const checked = previewFields({ ...doc, ambiguous: [] }, text, recognize);
+      return checked.details
+        ? { reason: "measurement", suggestion: checked.details.name }
+        : checked;
+    }
     if (!quoted(doc)) return { reason };
     // Do not infer a vintage or batch. Keep unsupported numbers out of the form.
     if (doc.releaseYear || doc.batch) return { reason: "release" };

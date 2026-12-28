@@ -106,6 +106,12 @@ export function livePanel(form) {
     } catch {}
     if (!current(n)) return;
     if (!text) return fallback("", "No readable text. Nothing was sent.");
+    const reading = el("details");
+    reading.append(
+      el("summary", "Check text read on this device"),
+      el("p", text),
+    );
+    area.append(reading);
     let ready = false,
       expires = 0;
     try {
@@ -151,13 +157,45 @@ export function livePanel(form) {
             "Cloudflare or the preview is busy or at its limit. No retry was sent.",
           );
         if (!response.ok) throw Error();
-        const { details } = await response.json();
+        const { details, reason, suggestion } = await response.json();
         if (!current(n)) return;
-        if (!details?.name)
-          return fallback(
+        if (!details?.name) {
+          const explanations = {
+            measurement:
+              "Both scans point to the same name, but a label measurement is unclear. Check the proof, age and size.",
+            ambiguous:
+              "Gemma flagged unclear label text. Include the full bottle name and release.",
+            local:
+              "The device could not narrow the label to one catalog bottle. Check the device text and include the brand and variety.",
+            disagreement:
+              "The two scans could not agree on one catalog bottle. Include the full name and proof.",
+            release:
+              "This scan found a batch or vintage. Verify the release manually.",
+            conflict:
+              "A number on the label conflicts with the other reading or catalog. Check the proof, age and size.",
+            schema:
+              "Gemma did not provide enough verifiable label text. Try a closer, glare-free crop.",
+            brand: "The brand could not be verified against the catalog.",
+          };
+          fallback(
             text,
-            "Uncertain match. Gemma and the device could not verify a single bottle.",
+            "Uncertain match. " +
+              (explanations[reason] ||
+                "Gemma and the device could not verify a single bottle."),
           );
+          reading.open = true;
+          if (reason === "measurement" && suggestion) {
+            review.prepend(
+              el(
+                "p",
+                "Possible bottle · " +
+                  suggestion +
+                  " · Global Spirits Inventory, Pace, E. (CC BY 4.0)",
+              ),
+            );
+          }
+          return;
+        }
         const labels = {
           name: "Bottle",
           brand: "Brand",
@@ -216,13 +254,18 @@ export function livePanel(form) {
           image.close();
           return;
         }
-        const scale = Math.min(1, 650 / Math.max(image.width, image.height));
+        const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
         const c = document.createElement("canvas");
         c.width = Math.max(1, Math.round(image.width * scale));
         c.height = Math.max(1, Math.round(image.height * scale));
         c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
         image.close();
-        labelFocus(area, c.toDataURL("image/png"), (crop) => inspect(crop, n));
+        labelFocus(
+          area,
+          c.toDataURL("image/png"),
+          (crop) => inspect(crop, n),
+          650,
+        );
         area.querySelector("p").textContent =
           "Adjust the frame to include only the label. Review the crop before sending.";
         area.querySelector("button").textContent = "Review crop on device";

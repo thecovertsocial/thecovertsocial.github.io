@@ -170,6 +170,10 @@ try {
     } else {
       const fallback = panel.getByText("Show offline suggestions");
       await fallback.waitFor();
+      if (mode === "uncertain") {
+        await panel.getByText(/Possible bottle · Buffalo Trace/).waitFor();
+        await panel.getByText(/measurement is unclear/).waitFor();
+      } else assert.equal(await panel.getByText(/Possible bottle/).count(), 0);
       assert.equal(await draft.inputValue(), "");
       assert.equal(await panel.getByText("Confirm and fill draft").count(), 0);
       await fallback.click();

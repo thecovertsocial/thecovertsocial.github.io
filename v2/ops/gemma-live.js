@@ -114,7 +114,11 @@ export function liveLab({
       if (response.status === 429) return send(429);
       const result = await previewReview(response, text, recognize);
       if (result.reason === "provider") return send(502);
-      return send(200, { details: result.details || null });
+      return send(200, {
+        details: result.details || null,
+        reason: result.reason,
+        suggestion: result.suggestion,
+      });
     } catch {
       return send(503);
     } finally {
