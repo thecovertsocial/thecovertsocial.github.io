@@ -105,11 +105,11 @@ export function livePanel(form) {
       text = (await readBottle(crop)).slice(0, 600).trim();
     } catch {}
     if (!current(n)) return;
-    if (!text) return fallback("", "No readable text. Nothing was sent.");
+
     const reading = el("details");
     reading.append(
       el("summary", "Check text read on this device"),
-      el("p", text),
+      el("p", text || "No readable text on this device."),
     );
     area.append(reading);
     let ready = false,
@@ -157,9 +157,15 @@ export function livePanel(form) {
             "Cloudflare or the preview is busy or at its limit. No retry was sent.",
           );
         if (!response.ok) throw Error();
-        const { details, reason, suggestion } = await response.json();
+        const { details, reason, suggestion, transcription } =
+          await response.json();
         if (!current(n)) return;
-        if (!details?.name) {
+        const tentative =
+          !details &&
+          reason === "transcription" &&
+          transcription?.name &&
+          transcription.brand;
+        if (!details?.name && !tentative) {
           const explanations = {
             measurement:
               "Both scans point to the same name, but a label measurement is unclear. Check the proof, age and size.",
@@ -205,31 +211,40 @@ export function livePanel(form) {
           abv: "ABV (%)",
           size: "Size (mL)",
         };
-        const entries = Object.entries(details).filter(
-          ([k, v]) => Object.hasOwn(labels, k) && v,
-        );
-        status.textContent =
-          "Check these catalog details against your label before confirming.";
+        const entries = Object.entries(
+          tentative
+            ? { name: transcription.name, brand: transcription.brand }
+            : details,
+        ).filter(([k, v]) => Object.hasOwn(labels, k) && v);
+        status.textContent = tentative
+          ? "Unverified Gemma reading. Check the full brand and variety against your bottle. Only the name and brand will be copied."
+          : "Check these catalog details against your label before confirming.";
         for (const [k, v] of entries)
           review.append(el("p", labels[k] + " · " + v));
-        review.append(
-          el("small", "Global Spirits Inventory · Pace, E. · CC BY 4.0"),
+        if (!tentative)
+          review.append(
+            el("small", "Global Spirits Inventory · Pace, E. · CC BY 4.0"),
+          );
+        button(
+          tentative
+            ? "I verified the name and brand"
+            : "Confirm and fill draft",
+          () => {
+            if (!current(n)) return;
+            if (
+              form.elements.barcode.value ||
+              entries.some(([k]) => form.elements.namedItem(k).value)
+            ) {
+              status.textContent =
+                "Start with a blank draft to avoid replacing entered details.";
+              return;
+            }
+            for (const [k, v] of entries) form.elements.namedItem(k).value = v;
+            stop();
+            form.querySelector("#label-help").textContent =
+              "Confirmed test draft. Choose Save bottle to add it to this tab.";
+          },
         );
-        button("Confirm and fill draft", () => {
-          if (!current(n)) return;
-          if (
-            form.elements.barcode.value ||
-            entries.some(([k]) => form.elements.namedItem(k).value)
-          ) {
-            status.textContent =
-              "Start with a blank draft to avoid replacing entered details.";
-            return;
-          }
-          for (const [k, v] of entries) form.elements.namedItem(k).value = v;
-          stop();
-          form.querySelector("#label-help").textContent =
-            "Confirmed test draft. Choose Save bottle to add it to this tab.";
-        });
         button("Reject suggestion", () =>
           fallback(text, "Suggestion rejected."),
         );
@@ -266,8 +281,10 @@ export function livePanel(form) {
           (crop) => inspect(crop, n),
           650,
         );
+        for (const slider of [...area.querySelectorAll("input")].slice(0, 2))
+          slider.value = "100";
         area.querySelector("p").textContent =
-          "Adjust the frame to include only the label. Review the crop before sending.";
+          "Keep the full brand at the top and variety at the bottom. Crop out people and private details.";
         area.querySelector("button").textContent = "Review crop on device";
         area.querySelector("details").open = true;
         status.textContent = "";

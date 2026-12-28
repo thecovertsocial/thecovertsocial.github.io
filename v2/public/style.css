@@ -1627,3 +1627,8 @@ dialog:has(#editor) {
   color: var(--gold);
   text-underline-offset: 3px;
 }
+
+/* Let live scan actions scroll clear of the editor footer on small screens. */
+#editor:has(#live-label[open]) footer { position: static; }
+#live-label .live-review { display: grid; gap: 12px; overflow-wrap: anywhere; }
+#live-label .live-crop { overflow-wrap: anywhere; }

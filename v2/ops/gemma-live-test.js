@@ -48,6 +48,12 @@ handler = liveLab({
       evidence: ["BUFFALO TRACE", "BOURBON"],
       ambiguous: mode === "uncertain" ? ["age"] : [],
     };
+    if (mode === "unlisted")
+      Object.assign(doc, {
+        brand: "CORAZÓN DE AGAVE",
+        expression: "BLANCO",
+        evidence: ["CORAZÓN DE AGAVE", "BLANCO"],
+      });
     return Response.json({
       success: true,
       errors: [],
@@ -133,6 +139,7 @@ try {
     draft = page.locator("#editor [name=name]");
   for (const scenario of [
     "ok",
+    "unlisted",
     "uncertain",
     "error",
     "wrong",
@@ -147,7 +154,26 @@ try {
     await panel
       .locator('input[type="file"]')
       .nth(scenario === "ok" ? 0 : 1)
-      .setInputFiles(file);
+      .setInputFiles(
+        mode === "unlisted"
+          ? {
+              ...file,
+              buffer: Buffer.from(
+                await page.evaluate(
+                  () =>
+                    document.createElement("canvas").toDataURL().split(",")[1],
+                ),
+                "base64",
+              ),
+            }
+          : file,
+      );
+    assert.equal(
+      await page
+        .locator("#editor footer")
+        .evaluate((e) => getComputedStyle(e).position),
+      "static",
+    );
     await panel.getByText("Review crop on device").click();
     if (mode !== "expired") {
       const send = panel.getByText("Send this crop to Cloudflare");
@@ -156,7 +182,15 @@ try {
       if (mode === "offline") await panel.getByText("Use offline only").click();
       else await send.click();
     }
-    if (mode === "ok") {
+    if (mode === "unlisted") {
+      const confirm = panel.getByText("I verified the name and brand");
+      await confirm.waitFor();
+      assert.equal(await draft.inputValue(), "");
+      await confirm.click();
+      assert.equal(await draft.inputValue(), "CORAZÓN DE AGAVE BLANCO");
+      assert.equal(await page.locator("#editor [name=proof]").inputValue(), "");
+      await page.locator('dialog [data-act="close"]').first().click();
+    } else if (mode === "ok") {
       const confirm = panel.getByText("Confirm and fill draft");
       await confirm.waitFor();
       assert.equal(await draft.inputValue(), "");

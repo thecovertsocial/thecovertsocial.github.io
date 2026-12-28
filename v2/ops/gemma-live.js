@@ -86,7 +86,6 @@ export function liveLab({
         typeof png !== "string" ||
         !png.startsWith("data:image/png;base64,") ||
         typeof text !== "string" ||
-        !text.trim() ||
         text.length > 600
       )
         return send(400);
@@ -118,6 +117,7 @@ export function liveLab({
         details: result.details || null,
         reason: result.reason,
         suggestion: result.suggestion,
+        transcription: result.transcription,
       });
     } catch {
       return send(503);

@@ -10,6 +10,52 @@ import { preflight } from "./cloudflare-preflight.js";
 import { trial as compareTrial, scoreFields } from "./gemma-trial.js";
 
 export async function checkCloudflare(recognize, trial) {
+  // Synthetic transcriptions, no photos or live provider calls.
+  for (const expression of [
+    "Blanco",
+    "Dark Rum",
+    "London Dry Gin",
+    "Vodka",
+    "Cognac",
+    "Mezcal",
+    "Amaro",
+    "Orange Liqueur",
+    "Brandy",
+    "Baijiu",
+    "Pisco",
+    "Aquavit",
+  ]) {
+    const brand = expression === "Blanco" ? "Corazón de Agave" : "Test Orchard";
+    const doc = {
+      ...trial,
+      brand,
+      expression,
+      proof: null,
+      abv: null,
+      size: null,
+      evidence: [brand, expression],
+    };
+    const result = previewFields(doc, "x9 4 7 zz", recognize);
+    assert.equal(result.reason, "transcription");
+    assert.equal(result.details, undefined);
+    assert.deepEqual(result.transcription, {
+      name: brand + " " + expression,
+      brand,
+    });
+    for (const invalid of [
+      { evidence: [brand] },
+      { ambiguous: ["brand"] },
+      { batch: "Batch A", evidence: [brand, expression, "Batch A"] },
+    ])
+      assert.equal(
+        previewFields({ ...doc, ...invalid }, "", recognize).transcription,
+        undefined,
+      );
+    assert.equal(
+      previewFields(doc, "BUFFALO TRACE BOURBON", recognize).transcription,
+      undefined,
+    );
+  }
   const short = "PENDLETO\nWHISKY";
   const full = "PENDLETON\nWHISKY";
   assert.equal(

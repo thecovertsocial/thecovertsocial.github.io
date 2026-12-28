@@ -78,7 +78,38 @@ export function previewFields(doc, text, recognize) {
     // Do not infer a vintage or batch. Keep unsupported numbers out of the form.
     if (doc.releaseYear || doc.batch) return { reason: "release" };
     const local = unique(recognize, text);
-    if (!local) return { reason: "local" };
+    if (!local) {
+      // A transcription can help with missing catalog entries. Never treat
+      // it as a verified ID or use it to populate numerical fields.
+      const phone = recognize({}, text);
+      if (
+        phone.multiple ||
+        phone.conflict ||
+        phone.needsYear ||
+        phone.candidates.length ||
+        readFacts(text).ambiguous ||
+        !doc.expression ||
+        compact(doc.brand).length < 4 ||
+        compact(doc.expression).length < 3 ||
+        compact(doc.brand) === compact(doc.expression) ||
+        !/\p{L}/u.test(doc.expression) ||
+        !/\p{L}/u.test(doc.brand)
+      )
+        return { reason: "local" };
+      const hints = readFacts(text).hints;
+      for (const k of ["age", "proof", "abv", "size"]) {
+        const value = doc[k] && readFacts(doc[k]).hints[k];
+        if (value && hints[k] && +value !== +hints[k])
+          return { reason: "conflict" };
+      }
+      const name = compact(doc.expression).startsWith(compact(doc.brand))
+        ? doc.expression
+        : doc.brand + " " + doc.expression;
+      return {
+        reason: "transcription",
+        transcription: { name, brand: doc.brand },
+      };
+    }
     const hosted = unique(
       recognize,
       fields
