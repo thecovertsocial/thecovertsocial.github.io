@@ -1,3 +1,4 @@
+import { livePanel } from "./scan-live.js";
 // Imported only by --lab. Synthetic inventory in tab memory only.
 const bottle = {
   name: "Sample Reserve",
@@ -74,8 +75,9 @@ export function practice(form) {
   const panel = el("details"),
     content = el("div");
   panel.id = "gemma-practice";
-  panel.append(el("summary", "Try Gemma • public labels"), content);
+  panel.append(el("summary", "Try Gemma • public labels (replay)"), content);
   form.querySelector("#preview").after(panel);
+  livePanel(form);
   const stop = () => panel.remove();
   for (const event of [
     "input",

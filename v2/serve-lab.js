@@ -1,4 +1,4 @@
-// Only generated public test assets. No uploads or proxy.
+// Static lab by default. Live analysis requires a separate explicit launch.
 import { createServer } from "node:http";
 import { readFileSync, readdirSync } from "node:fs";
 const dir = new URL("./lab-dist/", import.meta.url);
@@ -7,6 +7,10 @@ if (host && !/^[a-zA-Z0-9.-]+--preview\.chatgpt\.site$/.test(host))
   throw Error("Invalid preview host");
 const port = Number(process.argv[2] ?? 3000);
 if (![3000, 3001, 3002].includes(port)) throw Error("Invalid lab port");
+const live =
+  port === 3002 && host && process.argv[3] === "--live"
+    ? await (await import("./ops/gemma-live.js")).configuredLab(host)
+    : null;
 const mime = {
   json: "application/json; charset=utf-8",
   html: "text/html; charset=utf-8",
@@ -20,6 +24,7 @@ const mime = {
   txt: "text/plain",
 };
 createServer((req, res) => {
+  if (live && req.url === "/gemma-review") return live(req, res);
   // Ignore navigation query parameters without resolving any relative paths.
   const path = req.url.split("?", 1)[0];
   const file = path === "/" ? "index.html" : path.slice(1);
