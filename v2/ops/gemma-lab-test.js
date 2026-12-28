@@ -14,8 +14,12 @@ try {
   page.setDefaultTimeout(5500);
   const unexpected = [];
   page.on("pageerror", (e) => unexpected.push(e.name));
-  const port = process.argv[2] === "3001" ? 3001 : 3000;
+  const port = Number(process.argv[2] ?? 3000);
+  if (![3000, 3001, 3002].includes(port)) throw Error("Invalid lab port");
   const origin = "http://127.0.0.1:" + port;
+  const home = await fetch(origin + "/?review=1");
+  assert.equal(home.status, 200);
+  assert.equal(await home.text(), readFileSync("lab-dist/index.html", "utf8"));
   // No uploads or inference endpoints. Exercise the server without a body.
   for (const path of ["/", "/gemma-practice.json", "/ai/run"]) {
     assert.equal(

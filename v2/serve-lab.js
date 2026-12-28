@@ -5,7 +5,8 @@ const dir = new URL("./lab-dist/", import.meta.url);
 const host = process.env.CODEX_PREVIEW_HOST;
 if (host && !/^[a-zA-Z0-9.-]+--preview\.chatgpt\.site$/.test(host))
   throw Error("Invalid preview host");
-const port = process.argv[2] === "3001" ? 3001 : 3000;
+const port = Number(process.argv[2] ?? 3000);
+if (![3000, 3001, 3002].includes(port)) throw Error("Invalid lab port");
 const mime = {
   json: "application/json; charset=utf-8",
   html: "text/html; charset=utf-8",
@@ -19,17 +20,25 @@ const mime = {
   txt: "text/plain",
 };
 createServer((req, res) => {
-  const file = req.url === "/" ? "index.html" : req.url.slice(1);
+  // Ignore navigation query parameters without resolving any relative paths.
+  const path = req.url.split("?", 1)[0];
+  const file = path === "/" ? "index.html" : path.slice(1);
   if (
     !["GET", "HEAD"].includes(req.method) ||
     !readdirSync(dir).includes(file) ||
     !/^[\w.-]+$/.test(file) ||
-    ![host, "localhost:" + port, "127.0.0.1:" + port]
+    ![
+      host,
+      host && host + ":443",
+      host && host + ":" + port,
+      "localhost:" + port,
+      "127.0.0.1:" + port,
+    ]
       .filter(Boolean)
-      .includes(req.headers.host)
+      .includes(req.headers.host?.toLowerCase())
   ) {
     res.writeHead(404);
-    return res.end();
+    return res.end("Lab asset unavailable");
   }
   try {
     const bytes = readFileSync(new URL(file, dir));
