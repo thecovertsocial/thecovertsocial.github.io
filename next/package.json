@@ -1,0 +1,9 @@
+{
+  "name": "covert-next",
+  "private": true,
+  "type": "module",
+  "description": "Isolated prototype of the Covert Social collector experience. No dependencies, no build step.",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}
