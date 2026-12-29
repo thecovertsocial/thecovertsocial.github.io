@@ -138,6 +138,7 @@ try {
   const panel = page.locator("#live-label"),
     draft = page.locator("#editor [name=name]");
   for (const scenario of [
+    "quick",
     "ok",
     "unlisted",
     "uncertain",
@@ -182,7 +183,17 @@ try {
       if (mode === "offline") await panel.getByText("Use offline only").click();
       else await send.click();
     }
-    if (mode === "unlisted") {
+    if (mode === "quick") {
+      const confirm = panel.getByText("Confirm and save bottle");
+      await confirm.waitFor();
+      assert.equal(await draft.inputValue(), "");
+      await confirm.click();
+      await page
+        .locator("article")
+        .filter({ hasText: "Buffalo Trace" })
+        .first()
+        .waitFor();
+    } else if (mode === "unlisted") {
       const confirm = panel.getByText("I verified the name and brand");
       await confirm.waitFor();
       assert.equal(await draft.inputValue(), "");
@@ -195,6 +206,7 @@ try {
       await confirm.waitFor();
       assert.equal(await draft.inputValue(), "");
       await confirm.click();
+      page.once("dialog", (d) => d.accept());
       const name = await draft.inputValue();
       assert.match(name, /Buffalo Trace/);
       await page
@@ -202,6 +214,7 @@ try {
         .click();
       await page.getByText(name, { exact: true }).first().waitFor();
     } else {
+      assert.equal(await panel.getByText("Confirm and save bottle").count(), 0);
       const fallback = panel.getByText("Show offline suggestions");
       await fallback.waitFor();
       if (mode === "uncertain") {

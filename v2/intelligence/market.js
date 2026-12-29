@@ -150,10 +150,47 @@ export function checkedSKU(row) {
       (!row.category || identity(row.category) === identity(r.category)),
   );
 }
+// Manually checked MLCC minimum shelves. A different market strength,
+// release, code or volume must not inherit the Michigan price.
+const minimums = [
+  ["Olmeca Altos", "Plata", 80, 375, "28067", 12.99],
+  ["Olmeca Altos", "Plata", 80, 750, "09225", 24.99],
+  ["Olmeca Altos", "Plata", 80, 1000, "13801", 31.99],
+  ["Olmeca Altos", "Plata", 80, 1750, "14600", 49.96],
+  ["Olmeca Altos", "Reposado", 80, 375, "28068", 14.96],
+  ["Olmeca Altos", "Reposado", 80, 750, "09226", 25.44],
+  ["Olmeca Altos", "Reposado", 80, 1000, "13802", 34.99],
+  ["Olmeca Altos", "Anejo", 80, 750, "15644", 39.99],
+  ["Bombay", "Sapphire", 94, 375, "684", 11.99],
+  ["Bombay", "Sapphire", 94, 750, "26297", 24.99],
+  ["Bombay", "Sapphire", 94, 1000, "22124", 32.99],
+  ["Bombay", "Sapphire", 94, 1750, "26298", 48.99],
+];
 export function marketSources(prices) {
   const find = indexPrices(prices);
   return (row) => {
     const list = [];
+    for (const [brand, expression, proof, size, code, amount] of minimums) {
+      if (
+        row.barcode ||
+        (row.abv && !Number.isFinite(Number(row.abv))) ||
+        (row.category &&
+          identity(row.category) !==
+            (brand === "Bombay" ? "gin" : "tequila")) ||
+        !exact(row, { name: brand + " " + expression, brand, proof, size }) ||
+        !allowedDate("2026-11-01")
+      )
+        continue;
+      list.push({
+        currency: "USD",
+        amount,
+        source: "Michigan MLCC #" + code,
+        kind: "Minimum shelf price",
+        date: "2026-11-01",
+        note: "Before tax · through Feb 6, 2027 · effective",
+        url: "https://www.michigan.gov/lara/-/media/Project/Websites/lara/lcc/Price-Book/11-1-26-PRICE-BOOK-PDF.pdf",
+      });
+    }
     const retail = find(row);
     if (
       retail &&

@@ -1,3 +1,4 @@
+import { checkMixed } from "./ops/mixed-review-test.js";
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { verifyCatalog } from "./intelligence/research.js";
@@ -25,6 +26,7 @@ const trial = {
 };
 const text = trial.evidence.join("\n");
 await checkCloudflare(recognize, trial);
+await checkMixed(recognize);
 const review = (extra = {}, ocr = text) =>
   reviewLabel(JSON.stringify({ ...trial, ...extra }), ocr, recognize);
 assert(review().candidates.length);

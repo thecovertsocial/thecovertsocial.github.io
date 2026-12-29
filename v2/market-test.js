@@ -109,6 +109,40 @@ assert.throws(() => load(...Array(501).fill(quote)));
 assert.equal(load({ ...quote, url: "javascript:alert(1)" })[0].url, undefined);
 const { prices, labels } = JSON.parse(gunzipSync(verifyFeeds()));
 const base = marketSources(prices);
+const mi = {
+  name: "Olmeca Altos Plata",
+  brand: "Olmeca Altos",
+  size: 375,
+  proof: 80,
+};
+const shelf = (row) =>
+  base(row).filter((x) => x.kind === "Minimum shelf price");
+if (new Date().toISOString().slice(0, 10) >= "2026-11-01") {
+  assert.equal(shelf(mi)[0].amount, 12.99);
+  assert.equal(shelf({ ...mi, size: 750 })[0].amount, 24.99);
+  assert.equal(
+    shelf({ ...mi, name: "Olmeca Altos Reposado" })[0].amount,
+    14.96,
+  );
+  for (const change of [
+    { brand: "Other" },
+    { edition: "Special" },
+    { proof: 81 },
+    { size: 700 },
+    { barcode: "123" },
+    { category: "Gin" },
+    { abv: 41 },
+  ])
+    assert.equal(shelf({ ...mi, ...change }).length, 0);
+  const gin = {
+    name: "Bombay Sapphire",
+    brand: "Bombay",
+    proof: 94,
+    size: 750,
+  };
+  assert.equal(shelf(gin)[0].amount, 24.99);
+  assert.equal(shelf({ ...gin, proof: 80 }).length, 0);
+}
 const example = {
   name: "1792 Small Batch",
   size: 750,

@@ -100,6 +100,14 @@ export function livePanel(form) {
     img.style.cssText =
       "display:block;max-width:100%;max-height:260px;margin:auto";
     area.append(img);
+    // Readiness sends no image or OCR. Overlap it with on-device recognition.
+    const availability = fetch("./gemma-review", {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
     let text = "";
     try {
       text = (await readBottle(crop)).slice(0, 600).trim();
@@ -112,24 +120,20 @@ export function livePanel(form) {
       el("p", text || "No readable text on this device."),
     );
     area.append(reading);
-    let ready = false,
-      expires = 0;
-    try {
-      const check = await fetch("./gemma-review", {
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      });
-      const session = check.ok ? await check.json() : null;
-      expires = session?.expires;
-      ready =
-        session?.ready === true &&
-        Number.isSafeInteger(expires) &&
-        expires > Date.now();
-    } catch {}
+    const session = await availability;
+    const expires = session?.expires;
+    const ready =
+      session?.ready === true &&
+      Number.isSafeInteger(expires) &&
+      expires > Date.now();
     if (!current(n)) return;
     if (!ready)
-      return fallback(text, "Live testing unavailable. Nothing was sent.");
+      return fallback(
+        text,
+        expires && expires <= Date.now()
+          ? "Live access expired. Nothing was sent."
+          : "Live testing unavailable. Nothing was sent.",
+      );
     status.textContent =
       "Nothing sent yet. Sending shares this crop and its OCR text with the private preview server. Only the pictured crop goes to Cloudflare Workers AI for Gemma analysis.";
     button("Send this crop to Cloudflare", async () => {
@@ -155,6 +159,11 @@ export function livePanel(form) {
           return fallback(
             text,
             "Cloudflare or the preview is busy or at its limit. No retry was sent.",
+          );
+        if ([401, 403].includes(response.status) && current(n))
+          return fallback(
+            text,
+            "Live access needs checking. No retry was sent. Continue offline.",
           );
         if (!response.ok) throw Error();
         const { details, reason, suggestion, transcription } =
@@ -225,25 +234,30 @@ export function livePanel(form) {
           review.append(
             el("small", "Global Spirits Inventory · Pace, E. · CC BY 4.0"),
           );
+        const confirmLabel = (save) => {
+          if (!current(n)) return;
+          if (
+            form.elements.barcode.value ||
+            entries.some(([k]) => form.elements.namedItem(k).value)
+          ) {
+            status.textContent =
+              "Start with a blank draft to avoid replacing entered details.";
+            return;
+          }
+          for (const [k, v] of entries) form.elements.namedItem(k).value = v;
+          stop();
+          form.querySelector("#label-help").textContent =
+            "Confirmed test draft. Choose Save bottle to add it to this tab.";
+          if (save) form.requestSubmit();
+          else form.elements.namedItem("name").focus();
+        };
+        if (!tentative)
+          button("Confirm and save bottle", () => confirmLabel(true));
         button(
           tentative
             ? "I verified the name and brand"
             : "Confirm and fill draft",
-          () => {
-            if (!current(n)) return;
-            if (
-              form.elements.barcode.value ||
-              entries.some(([k]) => form.elements.namedItem(k).value)
-            ) {
-              status.textContent =
-                "Start with a blank draft to avoid replacing entered details.";
-              return;
-            }
-            for (const [k, v] of entries) form.elements.namedItem(k).value = v;
-            stop();
-            form.querySelector("#label-help").textContent =
-              "Confirmed test draft. Choose Save bottle to add it to this tab.";
-          },
+          () => confirmLabel(false),
         );
         button("Reject suggestion", () =>
           fallback(text, "Suggestion rejected."),

@@ -1,4 +1,4 @@
-// Node only. No provider text, reference answers or credentials in the lab.
+// Server-side. Only bounded, quoted name fields may appear as tentative text.
 import { readReply } from "./cloudflare-vision.js";
 import { labelStudyConfig } from "../intelligence/label-study.js";
 import { readFacts } from "../label-facts.js";
@@ -48,6 +48,72 @@ function unique(recognize, text) {
   if (!c.id || c.brandOnly || c.family || c.conflicts?.length) return;
   return c;
 }
+// A clipped producer can leave the device with a single brand result.
+// Require independent, complete expression words in all three readings.
+// Generic spirit/style wording and release-specific markings cannot upgrade it.
+function supportedVariant(phone, hosted, doc, text, recognize) {
+  if (
+    !hosted ||
+    !doc.expression ||
+    phone.multiple ||
+    phone.conflict ||
+    phone.needsYear ||
+    phone.candidates.length !== 1 ||
+    readFacts(text).ambiguous
+  )
+    return;
+  const candidate = phone.candidates[0];
+  if (!candidate.brandOnly || candidate.conflicts?.length || candidate.family)
+    return;
+  const words = (value) =>
+    value
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .match(/[a-z0-9]+/g) || [];
+  const brand = compact(doc.brand);
+  const producer = compact(candidate.fields.brand);
+  const variant = words(doc.expression);
+  if (
+    brand.length < 4 ||
+    ![brand, brand + compact(doc.expression)].includes(producer) ||
+    compact(hosted.fields.brand) !== producer ||
+    !variant.some(
+      (w) =>
+        w.length >= 6 &&
+        !words(doc.brand).includes(w) &&
+        !/^(?:whisky|whiskey|bourbon|tequila|vodka|brandy|liqueur|cognac|scotch|straight|kentucky|reserve|single|barrel|blended|original|silver|blanco|premium|london|distilled|imported|canadian|american|bottled|handmade|french|aged|double|añejo|reposado|spiced|anejo)$/.test(
+          w,
+        ),
+    ) ||
+    /\b(?:vintage|batch|limited|edition|cask|strength|single barrel|private|release|store pick|(?:19|20)\d{2})\b/i.test(
+      text + " " + doc.expression,
+    )
+  )
+    return;
+  const includes = (value) =>
+    (" " + words(value).join(" ") + " ").includes(
+      " " + variant.join(" ") + " ",
+    );
+  if (!includes(text) || !includes(hosted.label)) return;
+  // Do not promote a variant if completing the local brand reveals a rival.
+  const retry = recognize({}, doc.brand + "\n" + text);
+  if (
+    retry.multiple ||
+    retry.needsYear ||
+    retry.conflict ||
+    retry.candidates.length !== 1
+  )
+    return;
+  const next = retry.candidates[0];
+  if (
+    next.conflicts?.length ||
+    (next.id !== hosted.id &&
+      !(next.brandOnly && compact(next.fields.brand) === producer))
+  )
+    return;
+  return hosted;
+}
 export async function previewReview(response, text, recognize, catalogId) {
   let reason = "provider";
   try {
@@ -77,7 +143,16 @@ export function previewFields(doc, text, recognize) {
     if (!quoted(doc)) return { reason };
     // Do not infer a vintage or batch. Keep unsupported numbers out of the form.
     if (doc.releaseYear || doc.batch) return { reason: "release" };
-    const local = unique(recognize, text);
+    const hosted = unique(
+      recognize,
+      fields
+        .map((k) => doc[k])
+        .filter(Boolean)
+        .join("\n"),
+    );
+    const local =
+      unique(recognize, text) ||
+      supportedVariant(recognize({}, text), hosted, doc, text, recognize);
     if (!local) {
       // A transcription can help with missing catalog entries. Never treat
       // it as a verified ID or use it to populate numerical fields.
@@ -110,13 +185,6 @@ export function previewFields(doc, text, recognize) {
         transcription: { name, brand: doc.brand },
       };
     }
-    const hosted = unique(
-      recognize,
-      fields
-        .map((k) => doc[k])
-        .filter(Boolean)
-        .join("\n"),
-    );
     if (!hosted || hosted.id !== local.id) return { reason: "disagreement" };
     // Both readings must support this producer. Token spacing, case and
     // punctuation can vary. Recognition, not substring overlap, decides ID.
@@ -124,12 +192,26 @@ export function previewFields(doc, text, recognize) {
     if (brand.length < 4 || !compact(local.label).includes(brand))
       return { reason: "brand" };
     const hints = readFacts(text).hints;
+    const strengths = [
+      hints,
+      local.fields,
+      readFacts([doc.proof, doc.abv].filter(Boolean).join("\n")).hints,
+    ]
+      .flatMap((f) => [f.proof && +f.proof, f.abv && 2 * f.abv])
+      .filter(Number.isFinite);
+    if (
+      strengths.length &&
+      Math.max(...strengths) - Math.min(...strengths) > 0.11
+    )
+      return { reason: "conflict" };
     const details = {
       name: local.label.replaceAll(" · ", " "),
       brand: local.fields.brand,
       category: local.fields.category,
     };
     for (const k of ["age", "proof", "abv", "size"]) {
+      if (hints[k] && local.fields[k] && +hints[k] !== +local.fields[k])
+        return { reason: "conflict" };
       if (!doc[k]) continue;
       const value = readFacts(doc[k]).hints[k];
       if (!value) continue;
