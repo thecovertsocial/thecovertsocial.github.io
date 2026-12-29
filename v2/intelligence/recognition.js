@@ -310,6 +310,12 @@ export function createRecognizer(rows) {
     const colour =
       photo &&
       key(raw).match(/\b(red|blue|black|green|gold|white) label\b/)?.[1];
+    if (colour) {
+      const labels = new Set(
+        key(raw).match(/\b(?:red|blue|black|green|gold|white) label\b/g),
+      );
+      if (labels.size > 1) return { candidates: [], hints: {}, conflict: true };
+    }
     // Do not substitute a standard bottling for an explicitly printed
     // strength expression, even when the brand and age are identical.
     const printed = " " + query.join(" ") + " ";
@@ -358,6 +364,64 @@ export function createRecognizer(rows) {
         continue;
       if (makers46 && !identity.has("46")) continue;
       if (colour && !identity.has(colour)) continue;
+      if (photo) {
+        // A shared spirit name is insufficient for a numbered brand
+        // (e.g. Pastis 51). Proof and volume were already stripped.
+        if (
+          brand.length === 2 &&
+          /^\d+$/.test(brand[1]) &&
+          key(r.style?.split(" · ")[0]) === brand[0] &&
+          !have.has(brand[1])
+        )
+          continue;
+        const variants = (r.style || "").split(" · ").map(key);
+        // A Cognac cru is shared across grades. Require visible grade
+        // or expression evidence before ranking a particular bottling.
+        if (r.category === "Cognac" && variants.length > 1) {
+          const suffix = words(variants.at(-1));
+          const numberedName =
+            /^1[5-8]\d{2}$/.test(suffix[0]) &&
+            have.has(suffix[0]) &&
+            suffix.length > 1;
+          if (!numberedName && !printed.includes(" " + variants.at(-1) + " "))
+            continue;
+          if (
+            query.some(
+              (w) => /^(?:vs|vsop|xo|xxo|extra)$/.test(w) && !identity.has(w),
+            )
+          )
+            continue;
+        }
+        // "Crème irlandaise" is a translation of Irish cream. Require
+        // a named flavour shared by brand and style before offering it.
+        const flavour = variants.at(-1);
+        if (
+          variants[0] === "cream liqueur" &&
+          variants.length >= 3 &&
+          brand.includes(flavour) &&
+          !have.has(flavour)
+        )
+          continue;
+        // A single "Triple Distilled" does not prove "Triple Triple".
+        if (
+          variants.some(
+            (variant) =>
+              /^([a-z]{4,}) \1$/.test(variant) &&
+              !printed.includes(" " + variant + " "),
+          )
+        )
+          continue;
+        // Do not infer Sherry Edition or Origin Series from Black Label.
+        if (
+          colour &&
+          variants.some(
+            (variant, i) =>
+              variant.startsWith(colour + " label") &&
+              !printed.includes(" " + variants.slice(i).join(" ") + " "),
+          )
+        )
+          continue;
+      }
       if (strengthStyle && !/\b(?:cask|barrel) strength\b/.test(key(r.label)))
         continue;
       const anchors = keys.filter((w) => have.has(w));
@@ -446,6 +510,25 @@ export function createRecognizer(rows) {
         ((q.abv && r.abv) || (q.proof && r.proof) ? 10 : 0) +
         (r.edition ? (explicitYear ? 12 : -8) : 0);
       const c = candidate(r, { ...row, name: typed }, false);
+      if (
+        photo &&
+        !r.age &&
+        !r.edition &&
+        r.style &&
+        r.style
+          .split(" · ")
+          .every((part) =>
+            (" " + key(r.brand) + " ").includes(" " + key(part) + " "),
+          )
+      )
+        c.label = r.brand;
+      else if (
+        photo &&
+        !r.age &&
+        !r.edition &&
+        r.style?.endsWith(" · " + r.brand)
+      )
+        c.label = r.label.slice(0, -(" · " + r.brand).length);
       if (expression)
         c.label = r.brand + " · " + expression + " · " + r.age + " Year";
       c.strong = false;
@@ -570,7 +653,29 @@ export function createRecognizer(rows) {
       const explicit = reference.find(
         (r) => colour && key(r.name) === key(raw) && !mismatched(r, q),
       );
-      if (explicit) return { candidates: [family(explicit)], hints };
+      if (explicit) {
+        // A clean colour label can have both a reference and a catalog
+        // record. Resolve only a unique, complete unaged expression.
+        const only = candidates[0];
+        if (
+          candidates.length === 1 &&
+          !only.family &&
+          !only.conflicts?.length &&
+          !only.fields.age &&
+          !only.fields.edition &&
+          key(only.fields.brand) === key(explicit.brand) &&
+          key(
+            only.fields.brand + " " + only.fields.type?.split(" · ").at(-1),
+          ) === key(explicit.name)
+        ) {
+          const { brand, category } = only.fields;
+          return {
+            candidates: [{ ...only, fields: { brand, category } }],
+            hints,
+          };
+        }
+        return { candidates: [family(explicit)], hints };
+      }
       const choices = reviewBrands(found, candidates);
       const multiple = found.length > 1 && choices !== candidates;
       return { candidates: choices, hints: multiple ? {} : hints, multiple };

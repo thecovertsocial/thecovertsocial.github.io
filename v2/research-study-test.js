@@ -1,3 +1,4 @@
+import { checkIndependent } from "./ops/independent-review-test.js";
 import { checkMixed } from "./ops/mixed-review-test.js";
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
@@ -27,6 +28,7 @@ const trial = {
 const text = trial.evidence.join("\n");
 await checkCloudflare(recognize, trial);
 await checkMixed(recognize);
+checkIndependent(recognize);
 const review = (extra = {}, ocr = text) =>
   reviewLabel(JSON.stringify({ ...trial, ...extra }), ocr, recognize);
 assert(review().candidates.length);

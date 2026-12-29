@@ -143,6 +143,12 @@ export function previewFields(doc, text, recognize) {
     if (!quoted(doc)) return { reason };
     // Do not infer a vintage or batch. Keep unsupported numbers out of the form.
     if (doc.releaseYear || doc.batch) return { reason: "release" };
+    // A bare percentage is ambiguous in free text (e.g. 100% agave).
+    // Only normalize it inside the already quoted provider ABV field.
+    if (/^\d{1,2}(?:[.,]\d{1,2})?\s*%$/.test(doc.abv))
+      doc = { ...doc, abv: doc.abv + " ABV" };
+    if (doc.abv && !readFacts(doc.abv).hints.abv)
+      return { reason: "measurement" };
     const hosted = unique(
       recognize,
       fields

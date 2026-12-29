@@ -132,3 +132,24 @@ Run `node research-study-test.js` to replay cached observations without inferenc
 The revised matches were Bulleit Bourbon, Rebel 100, Talisker Port Ruighe, Balvenie DoubleWood 12, Tito’s Handmade Vodka, Tanqueray Flor de Sevilla, Bacardí Superior and Bombay Sapphire. The last three had independent brand-only hits and complete distinctive expression wording. The revised rule checks the same wording on the label and in the catalog, rechecks for competing candidates and rejects contradictory strengths. It does not assign catalog proof to a missing label field.
 
 Held for review were Bulleit Barrel Strength, two Jack Daniel’s Old No. 7 views, Maker’s Mark 46, Wild Turkey, Pendleton, WhistlePig PiggyBack, Glenfarclas 12 and Olmeca Altos Plata. The latter contained a possible batch. Of the nine, one Jack Daniel’s and Glenfarclas offered unverified text for manual confirmation. All others stayed in manual or offline review. Zero incorrect accepted IDs does not imply zero OCR errors. The new five-image subset contains two gins and one each of vodka, tequila and rum. Broader coverage and independent iPhone testing are still needed.
+
+## 29 December 2026 · Nine new mixed-spirit photos
+
+[Public readings and source hashes](docs/independent-review.json) © Open Food Facts contributors, [photos and adapted fixture CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), [database ODbL](https://world.openfoodfacts.org/data). No customer photos or image files in Git. Eight full 400-pixel images and one Rémy Martin label crop (left 54, top 98, right 229, bottom 303, exclusive right and bottom) were re-encoded to PNG. A repeated tequila image and an unreadable back panel were excluded before inference. The Chromium reader and Gemma received the same pixels. Only image pixels and the fixed prompt went to Workers AI. Nine live calls, one per photo. Median 3.18 seconds, longest 16.00 seconds, excluding local OCR.
+
+The images are distinct from the earlier 17. For a common baseline, replay all nine readings with the rules frozen at 5b43a4f. Changes were made in stages as readings came in. The revised scores are regression results on those same readings, not a second independent evaluation. An exact result requires the visually checked expression ID. Count the first concrete offline suggestion and the combined review's offered ID separately. Brand-only results, tentative text and an unverified Aperol variant count as uncertain. No inference about package size or batch.
+
+| Method | Exact | Incorrect | Uncertain |
+| --- | ---: | ---: | ---: |
+| Original offline first choice | 6 | 1 | 2 |
+| Original combined review | 3 | 0 | 6 |
+| Revised offline first choice | 7 | 0 | 2 |
+| Revised combined review | 6 | 0 | 3 |
+
+Both revised paths identified Campari, Ricard Pastis de Marseille, Johnnie Walker Red Label, Disaronno Originale, Absolut Vodka and Baileys Original Irish Cream. Ricard no longer suggests Pastis 51 without its number. A translated cream descriptor alone cannot establish Espresso Creme. An explicit colour label now resolves to the matching unique unaged catalog expression when both records agree.
+
+- Rémy Martin 1738 Accord Royal was incorrectly ranked as Extra offline. The revised first choice is 1738. Gemma omitted 1738, so the combined review stays uncertain.
+- The sideways Jameson label lost its first letter locally. Gemma's text remains a manual suggestion. A single Triple Distilled no longer promotes Triple Triple.
+- The original two paths suggested Aperol. Its exact variant is unverified. Gemma reported 15% against a catalog entry at 11%. The offline suggestion still needs checking. The combined review now abstains. Bare percentages are normalized only inside the quoted ABV field.
+
+Run `node research-study-test.js` to reproduce the revised decisions without network calls. The sample is too small to estimate reliability across spirits or physical iPhones.

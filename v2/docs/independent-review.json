@@ -1,0 +1,216 @@
+[
+  {
+    "code": "8000040000802",
+    "source": "https://images.openfoodfacts.org/images/products/800/004/000/0802/front_fr.8.400.jpg",
+    "sha256": "77572d04c5289c02640879e8a1e4e98856416a1a659d95c136892a8707c84018",
+    "expected": "7087",
+    "ocr": "CAMPARI\nMilano",
+    "doc": {
+      "brand": "CAMPARI",
+      "expression": "Milano",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "CAMPARI",
+        "Milano"
+      ],
+      "ambiguous": []
+    },
+    "ms": 2693
+  },
+  {
+    "code": "5011007003005",
+    "source": "https://images.openfoodfacts.org/images/products/501/100/700/3005/front_fr.3.400.jpg",
+    "sha256": "8458cb2000187df822700b412ea77f59618bb6b9f2f0a67f937bfdf3f3361ca4",
+    "expected": "5226",
+    "ocr": "AMESON\nlalished\nSince f780\nFripleDistilled\nIRISH WHISKEY",
+    "doc": {
+      "brand": "JAMESON",
+      "expression": "Triple Distilled IRISH WHISKEY",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "JAMESON",
+        "Triple Distilled IRISH WHISKEY"
+      ],
+      "ambiguous": []
+    },
+    "ms": 2894
+  },
+  {
+    "code": "3163937011000",
+    "source": "https://images.openfoodfacts.org/images/products/316/393/701/1000/front_fr.8.400.jpg",
+    "sha256": "fb03e3d7e9a129cccf8a0199f90bbc385f7d85db8e73ccb7bd85fa28faa6cce4",
+    "expected": "507",
+    "ocr": "RICARD\nPASTIS\nMARSEILLE\nFRANCE",
+    "doc": {
+      "brand": "RICARD",
+      "expression": "PASTIS de MARSEILLE",
+      "abv": null,
+      "proof": null,
+      "size": "1L",
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "RICARD",
+        "PASTIS de MARSEILLE",
+        "1L"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3019
+  },
+  {
+    "code": "5000267014203",
+    "source": "https://images.openfoodfacts.org/images/products/500/026/701/4203/front_en.10.400.jpg",
+    "sha256": "f03d43b8b35972a80bd6f39e7346131de253f98fcd2f298530b938ef321f6256",
+    "expected": "9290",
+    "ocr": "JOHNNIE WALKER\nRed Label\nARTSHEDI8.",
+    "doc": {
+      "brand": "Johnnie Walker",
+      "expression": "Red Label",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "Johnnie Walker",
+        "Red Label"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3175
+  },
+  {
+    "code": "8002230000302",
+    "source": "https://images.openfoodfacts.org/images/products/800/223/000/0302/1.400.jpg",
+    "sha256": "bbe8acaf124f41ee6e09cf14529d258c6ab20c6ae85c65241312154433fec5bf",
+    "expected": null,
+    "ocr": "APEROL\neati\nIPERS",
+    "doc": {
+      "brand": "APEROL",
+      "expression": "Aperitivo ITALIANO",
+      "abv": "15%",
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "APEROL",
+        "Aperitivo ITALIANO",
+        "15%"
+      ],
+      "ambiguous": []
+    },
+    "ms": 15996
+  },
+  {
+    "code": "8001110016372",
+    "source": "https://images.openfoodfacts.org/images/products/800/111/001/6372/front_en.3.400.jpg",
+    "sha256": "b7ed7db96b6d995fe565f33ced71117766b4298113d63a9bef3d95e171878ba9",
+    "expected": "7156",
+    "ocr": "DISARONNO\nDISARONNO\nORIGINALE\n28%alc.oL. 500 m\nTRENSARD",
+    "doc": {
+      "brand": "DISARONNO",
+      "expression": "ORIGINALE",
+      "abv": "28% alc./vol.",
+      "proof": null,
+      "size": "500 ml e",
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "DISARONNO",
+        "ORIGINALE",
+        "28% alc./vol.",
+        "500 ml e"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3992
+  },
+  {
+    "code": "7312040017010",
+    "source": "https://images.openfoodfacts.org/images/products/731/204/001/7010/front_en.4.400.jpg",
+    "sha256": "528c9aad510f1ab68167a7fc419979f59294456aedcbe92d121e795a6aee1725",
+    "expected": "11618",
+    "ocr": "ABSOLUT\nsuntry ofwedon\nVODKA\nEvery drepefthis",
+    "doc": {
+      "brand": "ABSOLUT",
+      "expression": "Country of Sweden VODKA",
+      "abv": "40% ALC./VOL.",
+      "proof": "80 PROOF",
+      "size": "750 ML",
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "ABSOLUT",
+        "Country of Sweden VODKA",
+        "40% ALC./VOL.",
+        "80 PROOF",
+        "750 ML"
+      ],
+      "ambiguous": []
+    },
+    "ms": 4398
+  },
+  {
+    "code": "5011013100095",
+    "source": "https://images.openfoodfacts.org/images/products/501/101/310/0095/front_fr.3.400.jpg",
+    "sha256": "8b38e81361efa2aacee7c0f2f26dea0f342d13a266d242e2425cbb36fabc8b74",
+    "expected": "7061",
+    "ocr": "BAILEYS\nORIGINAL\nORIGINAL!",
+    "doc": {
+      "brand": "BAILEYS",
+      "expression": "The ORIGINAL L'ORIGINALE Irish Cream · Crème irlandaise",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "BAILEYS",
+        "The ORIGINAL L'ORIGINALE Irish Cream · Crème irlandaise"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3607
+  },
+  {
+    "code": "3024480001781",
+    "source": "https://images.openfoodfacts.org/images/products/302/448/000/1781/front_de.3.400.jpg",
+    "sha256": "e1dd961aa7b3d4d54da17a17dc11208d09773a7bc70bce75c6bf2060d74a0eac",
+    "expected": "3868",
+    "ocr": "REMY MARTIN\nCHAMPACNE COGNAC\n1738",
+    "doc": {
+      "brand": "RÉMY MARTIN",
+      "expression": "FINE CHAMPAGNE COGNAC",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "RÉMY MARTIN",
+        "FINE CHAMPAGNE COGNAC"
+      ],
+      "ambiguous": []
+    },
+    "ms": 1479
+  }
+]
