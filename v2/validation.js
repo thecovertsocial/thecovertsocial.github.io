@@ -39,6 +39,10 @@ const numbers = [
   "size",
   "rating",
 ];
+const image = (value) =>
+  typeof value === "string" &&
+  /^data:image\/(jpeg|png|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(value);
+const role = (value) => ["Front", "Back", "Close-up"].includes(value);
 function valid(x) {
   if (
     !x ||
@@ -67,12 +71,24 @@ function valid(x) {
     +x.rating > 5
   )
     return false;
+  if (x.photo && !image(x.photo)) return false;
+  if (x.photoRole !== undefined && (!x.photo || !role(x.photoRole)))
+    return false;
   if (
-    x.photo &&
-    (typeof x.photo !== "string" ||
-      !/^data:image\/(jpeg|png|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(
-        x.photo,
-      ))
+    x.extraPhotos !== undefined &&
+    (!x.photo ||
+      !Array.isArray(x.extraPhotos) ||
+      x.extraPhotos.length > 2 ||
+      !x.extraPhotos.every(
+        (p) =>
+          p &&
+          image(p.photo) &&
+          role(p.role) &&
+          typeof p.credit === "string" &&
+          p.credit.length <= 2000 &&
+          Object.keys(p).length === 3,
+      ) ||
+      new TextEncoder().encode(JSON.stringify(x)).length > 850000)
   )
     return false;
   if (

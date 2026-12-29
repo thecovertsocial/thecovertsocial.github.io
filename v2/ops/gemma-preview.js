@@ -114,6 +114,39 @@ function supportedVariant(phone, hosted, doc, text, recognize) {
     return;
   return hosted;
 }
+// Suggest only an unambiguous spirit, never a batch, price or SKU.
+// Elmer T. Lee is the Bourbon producer in pinned record 2064.
+function suggestedSpirit(name) {
+  const explicit =
+    name.match(
+      /\b(?:bourbon|tequila|mezcal|scotch|vodka|cognac|liqueur|gin|rum|brandy)\b/gi,
+    ) || [];
+  if (/\belmer\s+t\.?\s+lee\b/i.test(name)) explicit.push("Bourbon");
+  const unique = new Set(explicit.map((v) => v.toLowerCase()));
+  if (
+    unique.size !== 1 ||
+    /\b(?:flavou?red|finished|finish|barrel aged|cream|cocktail)\b/i.test(name)
+  )
+    return;
+  const [cat] = unique;
+  return cat[0].toUpperCase() + cat.slice(1);
+}
+function measured(doc, hints) {
+  const found = {};
+  for (const k of ["proof", "age", "size", "abv"]) {
+    const parsed = doc[k] && readFacts(doc[k]);
+    if (parsed && !parsed.ambiguous && parsed.hints[k])
+      found[k] = parsed.hints[k];
+  }
+  const combined = { ...hints, ...found };
+  if (
+    combined.proof &&
+    combined.abv &&
+    Math.abs(+combined.proof - 2 * combined.abv) > 0.11
+  )
+    return;
+  return found;
+}
 export async function previewReview(response, text, recognize, catalogId) {
   let reason = "provider";
   try {
@@ -160,8 +193,7 @@ export function previewFields(doc, text, recognize) {
       unique(recognize, text) ||
       supportedVariant(recognize({}, text), hosted, doc, text, recognize);
     if (!local) {
-      // A transcription can help with missing catalog entries. Never treat
-      // it as a verified ID or use it to populate numerical fields.
+      // Keep all single-reader facts in the unverified review.
       const phone = recognize({}, text);
       if (
         phone.multiple ||
@@ -186,9 +218,17 @@ export function previewFields(doc, text, recognize) {
       const name = compact(doc.expression).startsWith(compact(doc.brand))
         ? doc.expression
         : doc.brand + " " + doc.expression;
+      const values = measured(doc, hints);
+      if (!values) return { reason: "conflict" };
+      const category = suggestedSpirit(name);
       return {
         reason: "transcription",
-        transcription: { name, brand: doc.brand },
+        transcription: {
+          name,
+          brand: doc.brand,
+          ...(category ? { category } : {}),
+          ...values,
+        },
       };
     }
     if (!hosted || hosted.id !== local.id) return { reason: "disagreement" };
@@ -225,7 +265,16 @@ export function previewFields(doc, text, recognize) {
         return { reason: "conflict" };
       if (hints[k] === value) details[k] = value;
     }
-    return { id: local.id, details };
+    const extra = measured(doc, hints);
+    if (!extra) return { reason: "conflict" };
+    const proposed = Object.fromEntries(
+      Object.entries(extra).filter(([k]) => !details[k]),
+    );
+    return {
+      id: local.id,
+      details,
+      ...(Object.keys(proposed).length ? { proposed } : {}),
+    };
   } catch {
     return { reason };
   }

@@ -118,6 +118,7 @@ export function liveLab({
         reason: result.reason,
         suggestion: result.suggestion,
         transcription: result.transcription,
+        proposed: result.proposed,
       });
     } catch {
       return send(503);

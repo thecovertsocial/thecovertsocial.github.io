@@ -193,8 +193,23 @@ try {
   });
   await a.locator('[data-act="pick:0"]').waitFor({ timeout: 35000 });
   assert.match(await a.locator("#matches").innerText(), /Test Reserve/);
-  await act(a, "close");
-  await add(a, "Offline addition");
+  for (const id of ["camera", "photo"]) {
+    const before = await a.locator("#preview img").count();
+    await a
+      .locator("#" + id)
+      .setInputFiles({
+        name: "label.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(png, "base64"),
+      });
+    await a.locator("#preview img").nth(before).waitFor();
+  }
+  await act(a, "mainPhoto");
+  await fill(a, "name", "Offline addition");
+  await fill(a, "brand", "Fixture");
+  await a.locator("#editor button[type=submit]").click();
+  await a.locator("dialog").waitFor({ state: "hidden" });
+  await settled(a);
   await a.reload();
   await wait(a, "article:nth-child(2)");
   await act(b, "fav:0");
@@ -204,6 +219,15 @@ try {
   const merged = await snapshot(b);
   assert.equal(merged.length, 2);
   assert(merged[0].favorite);
+  const bottle = merged.find((r) => r.name === "Offline addition");
+  assert.equal(bottle.photoRole, "Close-up");
+  assert.deepEqual(
+    bottle.extraPhotos.map((p) => p.role),
+    ["Front", "Back"],
+  );
+  assert(
+    bottle.photo && bottle.extraPhotos.every((p) => p.photo === bottle.photo),
+  );
   console.log("PASS on-device offline OCR, queue reload and two-device merge");
   await act(b, "refresh");
   await wait(b, "article:nth-child(2)");

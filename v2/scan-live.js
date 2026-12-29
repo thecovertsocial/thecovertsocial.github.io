@@ -67,7 +67,7 @@ export function livePanel(form) {
       ),
     );
   }
-  async function inspect(crop, n) {
+  async function inspect(crop, n, items) {
     if (!current(n)) return;
     area.replaceChildren();
     status.textContent =
@@ -88,7 +88,16 @@ export function livePanel(form) {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     const reading = el("details");
-    const local = readBottle(crop)
+    const local = (async () => {
+      if (!items) return readBottle(crop);
+      const lines = [];
+      for (const item of items) {
+        if (!current(n)) return "";
+        const words = await readBottle(item.photo).catch(() => "");
+        lines.push(words.slice(0, Math.floor(596 / items.length)));
+      }
+      return lines.join("\n");
+    })()
       .then((value) => value.slice(0, 600).trim())
       .catch(() => "")
       .then((text) => {
@@ -122,145 +131,208 @@ export function livePanel(form) {
     }
     status.textContent =
       "Gemma available. Send only a label you may share. Cloudflare receives the image shown. The private preview also receives its text.";
-    button("Send this crop to Cloudflare", async () => {
-      if (!current(n)) return;
-      review.replaceChildren();
-      status.textContent = "Finishing the device scan before sending…";
-      const text = await local;
-      if (!current(n)) return;
-      if (Date.now() >= expires)
-        return fallback(text, "Live test expired. Nothing was sent.");
-      review.replaceChildren();
-      status.textContent = "Checking this label with Cloudflare…";
-      request = new AbortController();
-      const controller = request;
-      const timeout = setTimeout(() => controller.abort(), 32000);
-      try {
-        const response = await fetch("./gemma-review", {
-          method: "POST",
-          redirect: "error",
-          cache: "no-store",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Label-Consent": "cloudflare-once",
-          },
-          body: JSON.stringify({ png: crop, text, consent: true }),
-          signal: controller.signal,
-        });
-        if (response.status === 429 && current(n))
-          return fallback(
-            text,
-            "Cloudflare or the preview is busy or at its limit. No retry was sent.",
-          );
-        if ([401, 403].includes(response.status) && current(n))
-          return fallback(
-            text,
-            "Live access needs checking. No retry was sent. Continue offline.",
-          );
-        if (!response.ok) throw Error();
-        const { details, reason, suggestion, transcription } =
-          await response.json();
+    if (items)
+      status.textContent =
+        "Review all " +
+        items.length +
+        " photos. Cloudflare receives the combined image shown above. The private preview also receives the label text.";
+    button(
+      items
+        ? "Send " + items.length + " views to Cloudflare"
+        : "Send this crop to Cloudflare",
+      async () => {
         if (!current(n)) return;
-        const tentative =
-          !details &&
-          reason === "transcription" &&
-          transcription?.name &&
-          transcription.brand;
-        if (!details?.name && !tentative) {
-          const explanations = {
-            measurement:
-              "Both scans point to the same name, but a label measurement is unclear. Check the proof, age and size.",
-            ambiguous:
-              "Gemma flagged unclear label text. Include the full bottle name and release.",
-            local:
-              "The device could not narrow the label to one catalog bottle. Check the device text and include the brand and variety.",
-            disagreement:
-              "The two scans could not agree on one catalog bottle. Include the full name and proof.",
-            release:
-              "This scan found a batch or vintage. Verify the release manually.",
-            conflict:
-              "A number on the label conflicts with the other reading or catalog. Check the proof, age and size.",
-            schema:
-              "Gemma did not provide enough verifiable label text. Try a closer, glare-free crop.",
-            brand: "The brand could not be verified against the catalog.",
-          };
-          fallback(
-            text,
-            "Uncertain match. " +
-              (explanations[reason] ||
-                "Gemma and the device could not verify a single bottle."),
-          );
-          reading.open = true;
-          if (reason === "measurement" && suggestion) {
-            review.prepend(
-              el(
-                "p",
-                "Possible bottle · " +
-                  suggestion +
-                  " · Global Spirits Inventory, Pace, E. (CC BY 4.0)",
-              ),
+        review.replaceChildren();
+        status.textContent = "Finishing the device scan before sending…";
+        const text = await local;
+        if (!current(n)) return;
+        if (Date.now() >= expires)
+          return fallback(text, "Live test expired. Nothing was sent.");
+        review.replaceChildren();
+        status.textContent = "Checking this label with Cloudflare…";
+        request = new AbortController();
+        const controller = request;
+        const timeout = setTimeout(() => controller.abort(), 32000);
+        try {
+          const response = await fetch("./gemma-review", {
+            method: "POST",
+            redirect: "error",
+            cache: "no-store",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Label-Consent": "cloudflare-once",
+            },
+            body: JSON.stringify({ png: crop, text, consent: true }),
+            signal: controller.signal,
+          });
+          if (response.status === 429 && current(n))
+            return fallback(
+              text,
+              "Cloudflare or the preview is busy or at its limit. No retry was sent.",
             );
-          }
-          return;
-        }
-        const labels = {
-          name: "Bottle",
-          brand: "Brand",
-          category: "Category",
-          proof: "Proof",
-          age: "Age (years)",
-          abv: "ABV (%)",
-          size: "Size (mL)",
-        };
-        const entries = Object.entries(
-          tentative
-            ? { name: transcription.name, brand: transcription.brand }
-            : details,
-        ).filter(([k, v]) => Object.hasOwn(labels, k) && v);
-        status.textContent = tentative
-          ? "Unverified Gemma reading. Check the full brand and variety against your bottle. Only the name and brand will be copied."
-          : "Check these catalog details against your label before confirming.";
-        for (const [k, v] of entries)
-          review.append(el("p", labels[k] + " · " + v));
-        if (!tentative)
-          review.append(
-            el("small", "Global Spirits Inventory · Pace, E. · CC BY 4.0"),
-          );
-        const confirmLabel = (save) => {
+          if ([401, 403].includes(response.status) && current(n))
+            return fallback(
+              text,
+              "Live access needs checking. No retry was sent. Continue offline.",
+            );
+          if (!response.ok) throw Error();
+          const { details, reason, suggestion, transcription, proposed } =
+            await response.json();
           if (!current(n)) return;
-          if (
-            form.elements.barcode.value ||
-            entries.some(([k]) => form.elements.namedItem(k).value)
-          ) {
-            status.textContent =
-              "Start with a blank draft to avoid replacing entered details.";
+          const tentative =
+            !details &&
+            reason === "transcription" &&
+            transcription?.name &&
+            transcription.brand;
+          if (!details?.name && !tentative) {
+            const explanations = {
+              measurement:
+                "Both scans point to the same name, but a label measurement is unclear. Check the proof, age and size.",
+              ambiguous:
+                "Gemma flagged unclear label text. Include the full bottle name and release.",
+              local:
+                "The device could not narrow the label to one catalog bottle. Check the device text and include the brand and variety.",
+              disagreement:
+                "The two scans could not agree on one catalog bottle. Include the full name and proof.",
+              release:
+                "This scan found a batch or vintage. Verify the release manually.",
+              conflict:
+                "A number on the label conflicts with the other reading or catalog. Check the proof, age and size.",
+              schema:
+                "Gemma did not provide enough verifiable label text. Try a closer, glare-free crop.",
+              brand: "The brand could not be verified against the catalog.",
+            };
+            fallback(
+              text,
+              "Uncertain match. " +
+                (explanations[reason] ||
+                  "Gemma and the device could not verify a single bottle."),
+            );
+            reading.open = true;
+            if (reason === "measurement" && suggestion) {
+              review.prepend(
+                el(
+                  "p",
+                  "Possible bottle · " +
+                    suggestion +
+                    " · Global Spirits Inventory, Pace, E. (CC BY 4.0)",
+                ),
+              );
+            }
             return;
           }
-          for (const [k, v] of entries) form.elements.namedItem(k).value = v;
-          stop();
-          form.querySelector("#label-help").textContent =
-            "Confirmed test draft. Choose Save bottle to add it to this tab.";
-          if (save) form.requestSubmit();
-          else form.elements.namedItem("name").focus();
-        };
-        if (!tentative)
-          button("Confirm and save bottle", () => confirmLabel(true));
-        button(
-          tentative
-            ? "I verified the name and brand"
-            : "Confirm and fill draft",
-          () => confirmLabel(false),
-        );
-        button("Reject suggestion", () =>
-          fallback(text, "Suggestion rejected."),
-        );
-      } catch {
-        if (current(n))
-          fallback(text, "Live analysis failed. No automatic retry.");
-      } finally {
-        clearTimeout(timeout);
-      }
-    });
+          const labels = {
+            name: "Bottle",
+            brand: "Brand",
+            category: "Category",
+            proof: "Proof",
+            age: "Age (years)",
+            abv: "ABV (%)",
+            size: "Size (mL)",
+          };
+          const values = tentative
+            ? transcription
+            : { ...details, ...proposed };
+          const entries = Object.entries(labels).filter(([k]) => values[k]);
+          const fields = el("div");
+          fields.className = "reviewFields";
+          const inputs = new Map();
+          const existing =
+            form.elements.namedItem("name").value ||
+            form.elements.barcode.value;
+          status.textContent = tentative
+            ? "Unverified reading. Check each value against the bottle. Nothing is saved yet."
+            : "Check the label, edit any value, then confirm.";
+          for (const [k, title] of entries) {
+            const field = form.elements.namedItem(k);
+            const label = el(
+              "label",
+              title +
+                (field.value
+                  ? " · existing"
+                  : tentative || proposed?.[k]
+                    ? " · verify"
+                    : ""),
+            );
+            const input = el("input");
+            input.dataset.fact = k;
+            input.autocomplete = "off";
+            input.value = field.value || values[k];
+            if (field.type === "number") input.inputMode = "decimal";
+            input.maxLength = 180;
+            label.append(input);
+            fields.append(label);
+            inputs.set(k, input);
+          }
+          review.append(fields);
+          if (existing)
+            review.append(
+              el(
+                "small",
+                "Existing entries are kept unless you edit them here.",
+              ),
+            );
+          if (!tentative)
+            review.append(
+              el("small", "Global Spirits Inventory · Pace, E. · CC BY 4.0"),
+            );
+          const confirmLabel = (save) => {
+            if (!current(n)) return;
+            const updates = {};
+            for (const [k, input] of inputs) {
+              const field = form.elements.namedItem(k);
+              const v = input.value.trim();
+              const check = field.cloneNode();
+              check.value = v;
+              if (
+                (v && !check.value) ||
+                !check.checkValidity() ||
+                (["name", "brand"].includes(k) && !v) ||
+                v.length > 180
+              ) {
+                status.textContent =
+                  "Check " + labels[k] + " before continuing.";
+                input.focus();
+                return;
+              }
+              updates[k] = v;
+            }
+            const proof = updates.proof ?? form.elements.proof.value,
+              abv = updates.abv ?? form.elements.abv.value;
+            if (proof && abv && Math.abs(+proof - 2 * abv) > 0.11) {
+              status.textContent =
+                "Proof and ABV disagree. Correct the readings or clear one.";
+              return;
+            }
+            for (const [k, v] of Object.entries(updates))
+              form.elements.namedItem(k).value = v;
+            stop();
+            form.querySelector("#label-help").textContent =
+              "Confirmed test draft. Choose Save bottle to add it to this tab.";
+            if (save === "next") form.querySelector("#batch").checked = true;
+            if (save) form.requestSubmit();
+            else form.elements.namedItem("name").focus();
+          };
+          if (!tentative && !existing) {
+            button("Confirm and save bottle", () => confirmLabel(true));
+            if (form.querySelector("#batch"))
+              button("Save & scan next", () => confirmLabel("next"));
+          }
+          button(
+            tentative ? "I verified these details" : "Confirm and fill draft",
+            () => confirmLabel(false),
+          );
+          button("Reject suggestion", () =>
+            fallback(text, "Suggestion rejected."),
+          );
+        } catch {
+          if (current(n))
+            fallback(text, "Live analysis failed. No automatic retry.");
+        } finally {
+          clearTimeout(timeout);
+        }
+      },
+    );
     button("Use offline only", async () => {
       review.replaceChildren();
       status.textContent = "Reading offline… Nothing sent.";
@@ -268,10 +340,10 @@ export function livePanel(form) {
       if (current(n)) useOffline(text);
     });
   }
-  return (canvas, offline) => {
+  return (canvas, offline, combined) => {
     form.querySelector(".scan-note").textContent =
       "Only share a label you have permission to test. Adjust the crop below if needed.";
-    form.scanCrop = (crop) => {
+    form.scanCrop = (crop, items) => {
       reset();
       panel.setAttribute("open", "");
       useOffline = (text) => {
@@ -280,8 +352,9 @@ export function livePanel(form) {
           "Offline review on this device. Choose a new photo to scan again.";
         offline(text || undefined, crop);
       };
-      inspect(crop, generation);
+      inspect(crop, generation, items);
     };
+    if (combined) return form.scanCrop(combined.crop, combined.items);
     const scale = Math.min(1, 650 / Math.max(canvas.width, canvas.height));
     const small = el("canvas");
     small.width = Math.max(1, Math.round(canvas.width * scale));

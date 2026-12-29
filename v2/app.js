@@ -1,3 +1,13 @@
+import {
+  roles,
+  views,
+  withViews,
+  nextView,
+  compress,
+  scanViews,
+  workbook,
+  unpackPhotos,
+} from "./bottle-photos.js";
 import { editorControls, settingsSearch, picker } from "./mobile-ui.js";
 import { mountMarket } from "./gift-market.js";
 import { createRefresh, compatiblePhoto } from "./intelligence/refresh.js";
@@ -241,13 +251,18 @@ function conflictDialog() {
               "<p>" +
               esc(labels[k] || k) +
               " · " +
-              (k === "photo" && record.photo
-                ? art(record)
-                : esc(
-                    typeof record[k] === "object"
-                      ? JSON.stringify(record[k])
-                      : (record[k] ?? "—"),
-                  )) +
+              (k === "extraPhotos"
+                ? views(record)
+                    .slice(1)
+                    .map((v) => art(v))
+                    .join("")
+                : k === "photo" && record.photo
+                  ? art(record)
+                  : esc(
+                      typeof record[k] === "object"
+                        ? JSON.stringify(record[k])
+                        : (record[k] ?? "—"),
+                    )) +
               "</p>",
           )
           .join("")
@@ -842,6 +857,7 @@ function edit(x) {
   show(
     x && state.rows.some((r) => r.id === x.id) ? "Edit bottle" : "Add bottle",
     `<form id="editor">
+ <div id="nextView" class="photoRoles" role="group" aria-label="Next photo"></div>
  <div class="capture">
  <label class="file primary">${icon(Camera)} Camera<input type="file" accept="image/*" capture="environment" id="camera"></label>
  <label class="file">${icon(PhotoIcon)} Photo library<input type="file" accept="image/*" id="photo"></label>
@@ -860,10 +876,25 @@ function edit(x) {
  <details><summary>Organization & notes</summary>${segments("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
  ${x ? "" : '<label class="check"><input type="checkbox" id="batch">Scan another after saving</label>'}<footer>${submit("Save bottle")}</footer></form>`,
   );
+  selectedPhoto = 0;
   preview();
   $("#editor").elements.namedItem("name").oninput = (e) =>
     suggest(e.target.value);
   const form = $("#editor");
+  if (
+    x &&
+    /^whisk(e)?y$/i.test(x.category) &&
+    /\belmer\s+t\.?\s+lee\b/i.test(x.name)
+  ) {
+    const fix = document.createElement("button");
+    fix.type = "button";
+    fix.textContent = "Use Bourbon for Elmer T. Lee";
+    fix.onclick = () => {
+      form.elements.category.value = "Bourbon";
+      fix.remove();
+    };
+    form.elements.category.parentNode.after(fix);
+  }
   const choices = [...state.rows, ...reference, ...references];
   editorControls(
     form,
@@ -874,7 +905,7 @@ function edit(x) {
   let scanPanel;
   if (__GIFT_MODE__) {
     attachCatalog(form, !x, () => showPrices(form));
-    if (__GIFT_MODE__ === "lab" && !x)
+    if (__GIFT_MODE__ === "lab")
       scanPanel = import("./scan-lab.js")
         .then(({ practice }) => practice(form))
         .catch(() => null);
@@ -886,6 +917,37 @@ function edit(x) {
   form.addEventListener("input", () => verifyDraftPhoto(form));
   form.addEventListener("gift:barcode", () => verifyDraftPhoto(form));
   let capture = 0;
+  form.reviewPhotos = async () => {
+    const ticket = ++capture;
+    const snapshot = draft;
+    const items = views(snapshot);
+    const panel = await scanPanel;
+    if (!items.length || !form.isConnected || ticket !== capture) return;
+    const crop = panel ? await scanViews(items) : null;
+    if (ticket !== capture || !form.isConnected || snapshot !== draft) return;
+    form.dispatchEvent(new Event("gift:photo"));
+    $("#matches").replaceChildren();
+    if (panel && crop)
+      panel(null, (text, png) => readLabel(false, png, text), {
+        crop,
+        items: items.length > 1 ? items : null,
+      });
+    else {
+      const parts = [];
+      for (const entry of items) {
+        parts.push(
+          await (gift ? readBottle(entry.photo) : recognize(entry.photo)),
+        );
+        if (ticket !== capture || !form.isConnected || snapshot !== draft)
+          return;
+      }
+      await readLabel(
+        false,
+        undefined,
+        parts.map((t) => t.slice(0, Math.floor(596 / items.length))).join("\n"),
+      );
+    }
+  };
   form.elements.barcode.oninput = (e) => {
     suggest(e.target.value);
     showPrices(form);
@@ -901,27 +963,43 @@ function edit(x) {
       const file = e.target.files[0];
       if (!file) return;
       e.target.value = "";
+      if (views(draft).length >= 3)
+        return toast("Remove a photo before adding another.");
+      if (form.dataset.preparing)
+        return toast("Wait for the current photo to load.");
       const ticket = ++capture;
+      const role = form.querySelector(
+        "#nextView [aria-pressed=true]",
+      ).textContent;
+      form.dataset.preparing = "yes";
       try {
         const image = await createImageBitmap(file),
-          scale = Math.min(1, 1100 / Math.max(image.width, image.height)),
+          scale = Math.min(1, 1440 / Math.max(image.width, image.height)),
           c = document.createElement("canvas");
         c.width = image.width * scale;
         c.height = image.height * scale;
         c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
         image.close();
         if (!form.isConnected || ticket !== capture) return;
-        if (draft.photo && !confirm("Replace this bottle’s photo?")) return;
+
         stream?.stop();
         form.dispatchEvent(new Event("gift:photo"));
         scanRequest++;
         $("#matches").replaceChildren();
-        draft = {
-          ...draft,
-          photoCredit: "",
-          photo: c.toDataURL("image/jpeg", 0.79),
-        };
+        const items = views(draft);
+        const fresh = compress(
+          c,
+          790000 - items.reduce((n, v) => n + v.photo.length, 0),
+        );
+        items.push({ role, photo: fresh, credit: "" });
+        draft = withViews(draft, items);
+        selectedPhoto = items.length - 1;
         preview();
+        if (items.length > 1) {
+          if (!x && lab) await form.reviewPhotos();
+          else toast("Photo added. Save to keep it or review all photos.");
+          return;
+        }
         const photo = draft.photo;
         const active = () =>
           form.isConnected && capture === ticket && draft.photo === photo;
@@ -952,8 +1030,14 @@ function edit(x) {
         } catch {
           if (active()) await readLabel();
         }
-      } catch {
-        toast("Choose a supported photo.");
+      } catch (err) {
+        toast(
+          err.message?.startsWith("Photo too large")
+            ? err.message
+            : "Choose a supported photo.",
+        );
+      } finally {
+        delete form.dataset.preparing;
       }
     };
 }
@@ -969,7 +1053,7 @@ function verifyDraftPhoto(form) {
   }
   if (compatiblePhoto(Object.fromEntries(new FormData(form)), stagedPhoto))
     return;
-  draft = { ...draft, photo: "", photoCredit: "" };
+  draft = withViews(draft, views(draft).slice(1));
   stagedPhoto = null;
   preview();
 }
@@ -1052,9 +1136,11 @@ async function readLabel(standard = false, crop, priorText) {
   const current = ++scanRequest;
   zone.innerHTML = '<p role="status">Reading label on this device…</p>';
   try {
-    const text = __GIFT_MODE__
-      ? (priorText ?? (await readBottle(crop || photo, standard)))
-      : await recognize(photo);
+    const text =
+      priorText ??
+      (gift
+        ? await readBottle(crop || photo, standard)
+        : await recognize(crop || photo));
     if (!form.isConnected || draft.photo !== photo || current !== scanRequest)
       return;
     const hints = labelHints(text);
@@ -1155,14 +1241,43 @@ async function readLabel(standard = false, crop, priorText) {
   }
 }
 
+let selectedPhoto = 0;
+function gallery(items, edit) {
+  return (
+    '<div class="photoStrip">' +
+    items
+      .map(
+        (v, i) =>
+          `<button type="button" data-act="${edit ? "selectPhoto" : "viewPhoto"}:${i}" aria-pressed="${i === (edit ? selectedPhoto : 0)}"><img src="${esc(v.photo)}" alt=""><span>${esc(v.role)}${!i ? " · Main" : ""}</span></button>`,
+      )
+      .join("") +
+    "</div>"
+  );
+}
 function preview() {
+  const items = views(draft);
+  selectedPhoto = Math.max(0, Math.min(selectedPhoto, items.length - 1));
+  const chosen = items[selectedPhoto];
+  $("#nextView").innerHTML =
+    items.length < 3
+      ? "<small>Next photo</small>" +
+        roles
+          .map(
+            (r) =>
+              `<button type="button" aria-pressed="${r === nextView(items)}" data-act="photoRole:${r}">${r}</button>`,
+          )
+          .join("")
+      : "<small>3 of 3 photos · Remove one to add another</small>";
+  for (const id of ["camera", "photo"])
+    $("#" + id).disabled = items.length >= 3;
+
   $("#preview").innerHTML = draft.photo
-    ? `<div class="row">${art(draft)}${btn("ocr", lab ? "Read offline" : "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
+    ? `${gallery(items, true)}<div class="photoTools">${items.length > 1 ? btn("reviewPhotos", "Review all photos", null, "primary") : lab ? btn("reviewPhotos", "Review photo") : ""}${selectedPhoto ? btn("mainPhoto", "Make main") : ""}${btn("ocr", lab ? "Read offline" : "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
     : "";
   if (__GIFT_MODE__ && draft.photo) {
     labelFocus(
       $("#preview"),
-      draft.photo,
+      chosen.photo,
       (crop) => {
         const form = $("#editor");
         form.dispatchEvent(new Event("gift:photo"));
@@ -1173,7 +1288,7 @@ function preview() {
         readLabel(false, crop);
         $("#matches").scrollIntoView({ block: "center" });
       },
-      lab ? 650 : 1100,
+      lab && $("#editor").scanCrop ? 650 : 1100,
     );
   }
 }
@@ -1362,13 +1477,17 @@ const detail = (x) =>
     .map(([k, l]) => `<dt>${l}</dt><dd>${esc(x[k])}</dd>`)
     .join(
       "",
-    )}</dl>${x.photo && x.photoCredit ? `<p class="credit">${esc(x.photoCredit)}</p>` : ""}${history(x)}</div>`;
+    )}</dl>${guest && x.photo && x.photoCredit ? `<p class="credit">${esc(x.photoCredit)}</p>` : ""}${history(x)}</div>`;
 function view(i) {
   const x = state.rows[i];
   show(
     x.name,
     `${guest ? "" : `<div class="actions">${btn("edit:" + i, "Edit", null, "primary")}${btn("increase:" + i, inStock(x) ? "+1" : x.status === "Wishlist" ? "Acquire" : "Restock")}${inStock(x) ? btn("decrease:" + i, "−1") : ""}${btn("toggle:" + i, comp.includes(x.id) ? "Unpin" : "Compare")}</div>`}${canResearch() ? ci.link(i) : ""}${detail(x)}${gift && !guest ? '<section id="market"></section>' : ""}${guest ? "" : btn("delete:" + i, "Delete bottle", X, "danger")}`,
   );
+  if (!guest && x.photo) {
+    const image = $(".detail > img");
+    image.outerHTML = `<section id="gallery" data-row="${i}"><img class="fullPhoto" alt="${esc(x.photoRole || "Front")}" src="${esc(x.photo)}">${gallery(views(x), false)}<p class="credit">${esc(x.photoCredit || "")}</p></section>`;
+  }
   if (__GIFT_MODE__ && !guest) {
     const root = $("#market");
     const info = research.read(state.me, x);
@@ -1397,12 +1516,12 @@ function settings() {
   const start = `<h1>Settings</h1><label class="search settingsSearch">${icon(Search)}<input type="search" id="settings-search" aria-label="Find a setting" placeholder="Find a setting"></label><div class="panels"><section><h2>Display</h2>${segments("mode", "Appearance", themes, prefs.mode || "System")}<button type="button" class="valueSwitch" role="switch" aria-label="Hide card values" aria-checked="${!!prefs.hideValue}" data-act="values">Hide card values <span>${prefs.hideValue ? "On" : "Off"}</span></button></section>`;
 
   if (lab)
-    return `${start}<section><h2>Scan & privacy</h2><p>Camera and Photo library read labels on your device. Live Gemma sends a reviewed crop only with your permission. Sample scans replay previous results.</p><p>Test bottles stay in this tab. Reloading clears the collection.</p></section><section><h2>Price references</h2><p>Sample Reserve uses fictional prices. Other bottles may have dated retail references. Check the source, date and size before using an estimate.</p></section></div>`;
+    return `${start}<section><h2>Scan & privacy</h2><p>Camera and Photo library read labels on your device. Live Gemma sends a reviewed crop only with your permission. Sample scans replay previous results.</p><p>Test bottles stay in this tab. Reloading clears the collection.</p></section><section><h2>Private backup</h2><p>Both exports include your photos. JSON also preserves history. Restore only your own backups.</p><div class="actions">${btn("backup", "Backup JSON")}${btn("excel", "Export Excel")}<label class="file">Restore<input type="file" id="restore" accept=".xlsx,.json"></label></div></section><section><h2>Price references</h2><p>Sample Reserve uses fictional prices. Other bottles may have dated retail references. Check the source, date and size before using an estimate.</p></section></div>`;
   return `${start}<section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}</section>
  ${gift ? '<section class="install"><h2>Keep Covert Social close</h2><p>On iPhone, open this site in Safari, tap Share, then Add to Home Screen. Choose Open as Web App if offered.</p><p>Enable offline access below only on a private device. Keep a backup before clearing browser data.</p></section>' : ""}
  <section><h2>Local catalog</h2>${gift ? "<p>Name and photo matching checks 12,473 spirits on this device. Confirm the label, size and release. Prices are dated references.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${gift && mine ? `<h3>Automatic checks</h3><p>While this tab is active, check up to 16 exact bottle barcodes with Open Prices and Open Food Facts for recent retail observations and missing photos. Results appear for review and expire after 15 minutes. Nothing is saved automatically.</p>${btn("checkCatalogTab", research.active(state.me) ? "Stop background checks" : "Enable checks in this tab")}` : ""}${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
  ${gift ? `<section><h2>Device diagnostics</h2><p>Errors in this tab only. Nothing is sent or saved.</p><p>Label reader ${counts.ocr} · Catalog ${counts.catalog} · Images ${counts.image} · Interface ${counts.ui}</p></section>` : ""}
- <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel contains bottle fields only.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
+ <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel includes a photo data sheet. Keep both sheets for restore.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
  ${mine ? `<p>Edit offline on this private device. Your unencrypted copy syncs on reconnect. Sync before signing out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
  <section><h2>Shared collections</h2>${gift && !mine ? "<p>You manage this collection. Only its owner can invite or remove managers.</p>" : gift && state.rows.length ? "<p>Joining another collection requires an empty, unlinked personal collection.</p>" : `<form id="join">${field("code", "Manager invitation code", "", "text", "required")}${submit("Join collection")}</form>`}
  ${mine ? `<p>Managers can read, export and edit the entire collection. Single-use invitations expire in ${gift ? "seven days. Each code works independently." : "24 hours."} ${__FIREBASE__ && !gift ? "New invitations replace previous unused codes." : ""}</p>${btn("invite", "Invite manager", Plus)}` : ""}</section>
@@ -1455,6 +1574,8 @@ async function formSubmit(id, v) {
     toast("Signed in");
     if (location.hash.startsWith("#invite=")) invitePrompt();
   } else if (id === "editor") {
+    if ($("#editor").dataset.preparing)
+      throw Error("Wait for the photo to finish loading.");
     const { kind, amount, origin, when, ...values } = v;
     verifyDraftPhoto($("#editor"));
     const x = {
@@ -1465,10 +1586,20 @@ async function formSubmit(id, v) {
       status: v.status.trim(),
       history: [...(draft.history || [])],
     };
+    if (x.photo && new Blob([JSON.stringify(x)]).size > 850000)
+      throw Error(
+        "Bottle exceeds the sync limit. Remove a photo or reduce notes before saving.",
+      );
     if (gift && !x.brand) {
       $("#editor").elements.brand.focus();
       throw Error("Choose a matching label or enter the brand before saving.");
     }
+    if (
+      !x.category &&
+      /\belmer\s+t\.?\s+lee\b/i.test(x.name) &&
+      !/\b(?:liqueur|cocktail|rum|gin|tequila|vodka|rye)\b/i.test(x.name)
+    )
+      x.category = "Bourbon";
     if (!x.name || !x.status) throw Error("Name and status are required.");
     if (x.status === "Finished") x.qty = "0";
     else if (+x.qty === 0) x.qty = "1";
@@ -1527,7 +1658,7 @@ async function formSubmit(id, v) {
       if (again && !review && state.rows.some((y) => y.id === x.id)) {
         edit();
         $("#batch").checked = true;
-        await scan();
+        if (!lab) await scan();
       }
     } else await replace(i, x);
   } else if (id === "filterForm") {
@@ -1586,7 +1717,10 @@ async function restore(file) {
   let rows = [];
   if (excel) {
     const { default: readBook } = await import("read-excel-file/browser");
-    for (const { data } of await readBook(file)) {
+    const sheets = await readBook(file),
+      photos = unpackPhotos(sheets);
+    for (const { data } of sheets) {
+      if (data[0]?.[0] === "Covert photos 1") continue;
       const [header, ...records] = data;
       if (!header) continue;
       for (const row of records) {
@@ -1599,15 +1733,22 @@ async function restore(file) {
         if (row.some((v) => v != null && String(v).trim()) && !x.name.trim())
           throw Error("A populated row is missing its product name.");
         if (x.name.trim())
-          rows.push({
-            ...x,
-            id: crypto.randomUUID(),
-            favorite: /^(true|yes|1)$/i.test(x.favorite),
-            qty: x.qty || "1",
-            status: x.status || "Unopened",
-          });
+          rows.push(
+            photos.attach(
+              {
+                ...x,
+                id: crypto.randomUUID(),
+                favorite: /^(true|yes|1)$/i.test(x.favorite),
+                qty: x.qty || "1",
+                status: x.status || "Unopened",
+              },
+              header,
+              row,
+            ),
+          );
       }
     }
+    photos.finish();
     if (!rows.length) throw Error("Use an exported Excel template.");
   } else rows = JSON.parse(await file.text());
   if (!Array.isArray(rows)) throw Error("Expected a JSON collection array.");
@@ -1799,8 +1940,43 @@ async function act(key) {
     stream?.stop();
     return preview();
   }
+  if (a === "viewPhoto") {
+    const list = views(state.rows[Number($("#gallery").dataset.row)]);
+    const item = list[i];
+    $("#gallery img.fullPhoto").src = item.photo;
+    $("#gallery img.fullPhoto").alt = item.role;
+    $("#gallery .credit").textContent = item.credit;
+    $("#gallery")
+      .querySelectorAll("button")
+      .forEach((b, j) => b.setAttribute("aria-pressed", String(i === j)));
+    return;
+  }
+  if (a === "photoRole") {
+    $("#nextView")
+      .querySelectorAll("button")
+      .forEach((b) =>
+        b.setAttribute("aria-pressed", String(b.textContent === id)),
+      );
+    return;
+  }
+  if (a === "selectPhoto") {
+    selectedPhoto = i;
+    return preview();
+  }
+  if (a === "reviewPhotos") return $("#editor").reviewPhotos();
+  if (a === "mainPhoto") {
+    const items = views(draft);
+    items.unshift(...items.splice(selectedPhoto, 1));
+    draft = withViews(draft, items);
+    selectedPhoto = 0;
+    $("#editor").dispatchEvent(new Event("gift:photo"));
+    return preview();
+  }
   if (a === "rotatePhoto") {
-    const original = draft.photo,
+    const items = views(draft),
+      snapshot = draft,
+      slot = selectedPhoto,
+      original = items[slot].photo,
       form = $("#editor");
     if (!original || !form) return;
     if (!/^data:image\/(jpeg|webp|png);base64,/.test(original)) return;
@@ -1811,7 +1987,12 @@ async function act(key) {
       new Blob([bytes], { type: original.slice(5, original.indexOf(";")) }),
     );
     try {
-      if (!form.isConnected || draft.photo !== original) return;
+      if (
+        !form.isConnected ||
+        snapshot !== draft ||
+        views(draft)[slot]?.photo !== original
+      )
+        return;
       const canvas = document.createElement("canvas");
       canvas.width = img.height;
       canvas.height = img.width;
@@ -1819,12 +2000,16 @@ async function act(key) {
       ctx.translate(canvas.width, 0);
       ctx.rotate(Math.PI / 2);
       ctx.drawImage(img, 0, 0);
-      draft = { ...draft, photo: canvas.toDataURL("image/jpeg", 0.92) };
-      if (
-        draft.photoCredit?.startsWith("Open Food Facts") &&
-        !draft.photoCredit.includes(" · Rotated")
-      )
-        draft.photoCredit += " · Rotated";
+      const credit = items[slot].credit;
+      items[slot] = {
+        ...items[slot],
+        photo: compress(canvas),
+        credit:
+          credit.startsWith("Open Food Facts") && !credit.includes(" · Rotated")
+            ? credit + " · Rotated"
+            : credit,
+      };
+      draft = withViews(draft, items);
       form.dispatchEvent(new Event("gift:photo"));
       $("#matches").replaceChildren();
       preview();
@@ -1838,18 +2023,16 @@ async function act(key) {
     $("#editor").dataset.photoRemoved = "yes";
     $("#editor").dispatchEvent(new Event("gift:photo"));
     $("#matches").replaceChildren();
-    draft = {
-      ...draft,
-      photoCredit: "",
-      photo: "",
-    };
+    const items = views(draft);
+    items.splice(selectedPhoto, 1);
+    draft = withViews(draft, items);
     return preview();
   }
   if (a === "lookup")
     return identify($("#editor").elements.barcode.value, true);
   if (a === "ocr") {
     $("#editor").dispatchEvent(new Event("gift:photo"));
-    return readLabel();
+    return readLabel(false, views(draft)[selectedPhoto]?.photo);
   }
   if (a === "external") {
     prefs.external = !prefs.external;
@@ -2005,14 +2188,7 @@ async function act(key) {
   if (a === "backup") return backup();
   if (a === "excel")
     return (await import("write-excel-file/browser"))
-      .default([
-        Object.values(labels),
-        ...state.rows.map((r) =>
-          Object.keys(labels).map((k) =>
-            k === "favorite" ? (r[k] ? "Yes" : "No") : String(r[k] ?? ""),
-          ),
-        ),
-      ])
+      .default(workbook(state.rows, labels))
       .toFile("Covert Social.xlsx");
   if (gift && a === "guestLink") return showLink("guest", id);
   if (a === "invite") return link("invite");

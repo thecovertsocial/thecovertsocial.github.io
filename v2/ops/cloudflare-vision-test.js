@@ -38,7 +38,11 @@ export async function checkCloudflare(recognize, trial) {
     const result = previewFields(doc, "x9 4 7 zz", recognize);
     assert.equal(result.reason, "transcription");
     assert.equal(result.details, undefined);
+    const category = expression.match(
+      /Rum|Gin|Vodka|Cognac|Mezcal|Liqueur|Brandy/,
+    )?.[0];
     assert.deepEqual(result.transcription, {
+      ...(category ? { category } : {}),
       name: brand + " " + expression,
       brand,
     });

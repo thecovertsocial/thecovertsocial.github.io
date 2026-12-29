@@ -2088,3 +2088,18 @@ dialog.picker {
     transform: none;
   }
 }
+
+/* Bottle photos */
+.photoRoles,.photoTools,.photoStrip {display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.photoRoles button,.photoTools button {min-height:44px;padding:8px 11px;font-size:.9rem}
+.photoRoles small {margin-right:auto}
+.photoStrip button {flex:1;max-width:130px;min-width:0;display:grid;justify-items:center;gap:4px;font-size:.83rem;padding:6px;white-space:normal}
+.photoStrip button img {width:100%;height:76px;object-fit:contain;border-radius:8px}
+.photoRoles [aria-pressed=true],.photoStrip [aria-pressed=true] {border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#gallery .fullPhoto {width:100%;height:auto;max-height:60vh;object-fit:contain;border-radius:16px}
+#gallery{min-width:0;grid-column:1/-1}
+#editor .reviewFields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.reviewFields label:first-child {grid-column:1/-1}
+#editor .reviewFields input {width:100%;min-width:0;font-size:16px}
+#editor .reviewFields label {min-width:0;font-size:.9rem}
+#editor .capture label:has(input:disabled){opacity:.55}

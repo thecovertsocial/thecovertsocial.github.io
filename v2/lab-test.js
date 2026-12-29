@@ -107,11 +107,18 @@ try {
       "base64",
     ),
   };
+  const offline = () =>
+    p
+      .getByRole("button", {
+        name: /Show offline suggestions|Try offline reader/,
+      })
+      .click();
   for (const pass of ["online", "offline"]) {
     await act("Add bottle");
     await p
       .locator(pass === "online" ? "#photo" : "#camera")
       .setInputFiles(fixture);
+    await offline();
     const hit = p
       .locator("#label-help button")
       .filter({ hasText: "Buffalo Trace" })
@@ -135,6 +142,7 @@ try {
     );
     await capture("focus-" + pass);
     await focus.getByRole("button").click();
+    await offline();
     await hit.waitFor();
     assert.equal(await p.getAttribute("#preview img", "src"), before);
     assert.equal(await p.inputValue("#editor [name=brand]"), "");
@@ -163,11 +171,13 @@ try {
         ...fixture,
         buffer: Buffer.from(inverted, "base64"),
       });
+      await offline();
       await hit.waitFor();
       assert.equal(await p.inputValue("#editor [name=brand]"), "");
       await act("close");
       await act("Add bottle");
       await p.locator("#photo").setInputFiles(fixture);
+      await offline();
       await p.getByText("Review label text", { exact: true }).click();
       await p.fill(
         "#label-text",
@@ -200,6 +210,7 @@ try {
       await act("close");
       await act("Add bottle");
       await p.locator("#photo").setInputFiles(fixture);
+      await offline();
       await p.getByText("Review label text", { exact: true }).click();
       await p.fill("#label-text", "1792 Small Batch 93.7 PROOF 750 mL");
       await p.click("#rematch");

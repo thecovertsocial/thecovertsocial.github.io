@@ -79,12 +79,37 @@ try {
   };
   if (staging) {
     const sample = record.record;
+    const viewPhoto = {
+      role: "Back",
+      photo: "data:image/jpeg;base64,YWJj",
+      credit: "",
+    };
+    await yes(
+      setDoc(bottle(owner), {
+        record: {
+          ...sample,
+          photo: viewPhoto.photo,
+          photoRole: "Front",
+          extraPhotos: [viewPhoto, { ...viewPhoto, role: "Close-up" }],
+        },
+      }),
+    );
+    await yes(setDoc(bottle(owner), record));
     for (const invalid of [
       { id: "other" },
       { name: "  " },
       { brand: "a".repeat(181) },
       { qty: "1.5" },
       { qty: -1 },
+      { extraPhotos: [viewPhoto] },
+      {
+        photo: viewPhoto.photo,
+        extraPhotos: [viewPhoto, viewPhoto, viewPhoto],
+      },
+      {
+        photo: viewPhoto.photo,
+        extraPhotos: [{ ...viewPhoto, photo: "https://example.invalid" }],
+      },
       { abv: "101" },
       { proof: 201 },
       { rating: 6 },

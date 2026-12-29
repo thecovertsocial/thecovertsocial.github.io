@@ -190,7 +190,7 @@ try {
         .first()
         .waitFor();
     } else if (mode === "unlisted") {
-      const confirm = panel.getByText("I verified the name and brand");
+      const confirm = panel.getByText("I verified these details");
       await confirm.waitFor();
       assert.equal(await draft.inputValue(), "");
       await confirm.click();

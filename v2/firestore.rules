@@ -23,7 +23,20 @@ service cloud.firestore {
    return mine(owner) || (request.auth != null &&
     exists(/databases/$(database)/documents/users/$(owner)/members/$(request.auth.uid)));
   }
-  function validBottle(id) {
+  function extraView(v) {
+      return v is map && v.keys().hasOnly(['photo','role','credit']) &&
+        v.role in ['Front','Back','Close-up'] && v.credit is string && v.credit.size() <= 2000 &&
+        v.photo is string && v.photo.size() <= 850000 &&
+        v.photo.matches('^data:image/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/=]+$');
+    }
+    function gallery(b) {
+      let a = b.get('extraPhotos', []);
+      return b.get('photoRole','Front') in ['Front','Back','Close-up'] &&
+        a is list && a.size() <= 2 &&
+        ((a.size()==0 && !('photoRole' in b)) || (b.photo is string && b.photo.size()>0)) &&
+        (a.size()<1 || extraView(a[0])) && (a.size()<2 || extraView(a[1]));
+    }
+    function validBottle(id) {
    let b=request.resource.data.record;
    return request.resource.data.keys().hasOnly(['record']) && b is map && b.id==id &&
      ((b.keys().hasOnly(['id','deleted']) && b.deleted==true) ||
@@ -31,7 +44,7 @@ service cloud.firestore {
        b.name.size()<=180 && b.brand is string && b.brand.size()<=180 &&
        (!('mashBill' in b) || (b.mashBill is string && b.mashBill.size()<=2000)) &&
        (!('photoCredit' in b) || (b.photoCredit is string && b.photoCredit.size()<=2000)) &&
-       b.keys().hasOnly(['mashBill','photoCredit',
+       gallery(b) && b.keys().hasOnly(['mashBill','photoCredit','photoRole','extraPhotos',
         'id','name','brand','category','type','edition','age','year','proof','abv',
         'size','qty','distillery','country','region','status','price','value',
         'date','location','rating','notes','favorite','photo','barcode','source',
