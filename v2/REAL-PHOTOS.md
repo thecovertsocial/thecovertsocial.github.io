@@ -153,3 +153,13 @@ Both revised paths identified Campari, Ricard Pastis de Marseille, Johnnie Walke
 - The original two paths suggested Aperol. Its exact variant is unverified. Gemma reported 15% against a catalog entry at 11%. The offline suggestion still needs checking. The combined review now abstains. Bare percentages are normalized only inside the quoted ABV field.
 
 Run `node research-study-test.js` to reproduce the revised decisions without network calls. The sample is too small to estimate reliability across spirits or physical iPhones.
+
+## Private preview 9 · Primary photo workflow
+
+Reproduced the reported text in Linux WebKitGTK 2.52 at 390 × 844 using the version 8 Site bundle (2f9afb3) behind a loopback HttpOnly cookie gate. The main Photo library path removed the live panel. Catalog and vision requests omitted the session cookie and received 403. The rejected catalog initialization promise persisted across later attempts.
+
+The private preview now uses same-origin credentials for its static catalog, offline installation, OCR models and sample labels. Catalog integrity verification remains mandatory. Initialization can retry. The two primary file inputs now start one consent flow for new bottles. The saved collection photo stays in tab memory. Changing the selection invalidates the previous review. The server receives only the reviewed pixels and device text after consent. Only pixels and the fixed prompt go to Cloudflare.
+
+Version 9 Site source a7b9310, lab build f93d17e5b2317aedd472. Ran both Camera and Photo library in Linux WebKitGTK against the locally served matching Worker and client with a simulated owner session and real Workers AI. The automated file chooser supplied the same licensed Campari front photo from [the independent manifest](docs/independent-review.json) to each control. Both runs returned Campari Aperitif Liqueur and displayed it in the collection after explicit confirmation. Two passes on one photo, no new accuracy sample. No physical iPhone, camera sensor, native iOS picker or Safari session was available. Sites confirmed owner-only deployment. The workspace HTTPS proxy denied the preview hostname, so no live end-to-end hosted verification was possible.
+
+For regression checks, run `npm run build:lab` then `node ops/private-assets-test.js`. The latter uses a synthetic label, protected static assets, a temporary catalog failure, a disconnected reload and zero uploads. With `node serve-lab.js 3002` running, `node ops/gemma-live-test.js` tests both primary inputs against simulated provider outcomes and `node premium-test.js` checks phone layouts.

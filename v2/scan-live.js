@@ -1,5 +1,5 @@
-// Loaded by the private lab only. Never read the editor's collection photo.
-import { labelFocus } from "./label-focus.js";
+// Private lab only. Review a new selection locally before any upload.
+
 import { readBottle } from "./vision-reader.js";
 
 export function livePanel(form) {
@@ -8,20 +8,18 @@ export function livePanel(form) {
     if (text) e.textContent = text;
     return e;
   };
-  const panel = el("details");
+  const panel = el("section");
   panel.id = "live-label";
-  panel.innerHTML = `<summary>Live Gemma • new test photo</summary>
-  <p>Use a bottle label you have permission to test. Keep people and private details outside the frame. Choosing a photo stays local.</p>
-  <div class="actions"><label class="file">Take photo<input type="file" accept="image/*" capture="environment" hidden></label>
-  <label class="file">Choose photo<input type="file" accept="image/*" hidden></label></div>
-  <div class="live-crop"></div><div role="status" aria-live="polite"></div><div class="live-review"></div>`;
-  form.querySelector("#preview").after(panel);
+  panel.setAttribute("aria-label", "Review label");
+  panel.innerHTML = `  <div class="live-crop"></div><div role="status" aria-live="polite"></div><div class="live-review"></div>`;
+  form.querySelector("#preview").before(panel);
   const area = panel.querySelector(".live-crop"),
     status = panel.querySelector("[role=status]"),
     review = panel.querySelector(".live-review");
   let generation = 0,
     request;
-  const current = (n) => n === generation && panel.isConnected && panel.open;
+  const current = (n) =>
+    n === generation && panel.isConnected && panel.hasAttribute("open");
   const reset = () => {
     generation++;
     request?.abort();
@@ -31,7 +29,7 @@ export function livePanel(form) {
   };
   const stop = () => {
     reset();
-    panel.remove();
+    panel.removeAttribute("open");
   };
   for (const event of [
     "input",
@@ -41,36 +39,14 @@ export function livePanel(form) {
     "gift:pick",
   ])
     form.addEventListener(event, (e) => {
-      if (!panel.contains(e.target)) stop();
+      if (!panel.contains(e.target) && e.target.type !== "file") stop();
     });
-  panel.ontoggle = async () => {
-    if (!panel.open) return reset();
-    const n = generation;
-    try {
-      const res = await fetch("./gemma-review", {
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      });
-      const data = res.ok ? await res.json() : null;
-      if (current(n))
-        status.textContent = data?.ready
-          ? "Live test available until " +
-            new Date(data.expires).toLocaleString() +
-            ". You’ll approve each upload."
-          : data?.expires && data.expires <= Date.now()
-            ? "Live test expired. You can still scan offline."
-            : "Live analysis unavailable. You can still scan offline.";
-    } catch {
-      if (current(n))
-        status.textContent = "Offline. You can still scan on this device.";
-    }
-  };
+  let useOffline;
   const button = (name, handler) => {
     const b = el("button", name);
     b.type = "button";
     b.onclick = () => {
-      if (b.isConnected && panel.open) return handler();
+      if (b.isConnected && panel.hasAttribute("open")) return handler();
     };
     review.append(b);
     return b;
@@ -81,8 +57,9 @@ export function livePanel(form) {
     if (text)
       button("Show offline suggestions", () => {
         if (!panel.isConnected) return;
-        form.dispatchEvent(new CustomEvent("gift:label", { detail: text }));
+        useOffline(text);
       });
+    else button("Try offline reader", () => useOffline(""));
     review.append(
       el(
         "p",
@@ -93,13 +70,15 @@ export function livePanel(form) {
   async function inspect(crop, n) {
     if (!current(n)) return;
     area.replaceChildren();
-    status.textContent = "Reading the selected area on this device…";
+    status.textContent =
+      "Checking live access and reading on this device… Nothing sent.";
     const img = new Image();
     img.src = crop;
     img.alt = "Selected label area";
     img.style.cssText =
       "display:block;max-width:100%;max-height:260px;margin:auto";
     area.append(img);
+    panel.scrollIntoView({ block: "start" });
     // Readiness sends no image or OCR. Overlap it with on-device recognition.
     const availability = fetch("./gemma-review", {
       cache: "no-store",
@@ -108,18 +87,20 @@ export function livePanel(form) {
     })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
-    let text = "";
-    try {
-      text = (await readBottle(crop)).slice(0, 600).trim();
-    } catch {}
-    if (!current(n)) return;
-
     const reading = el("details");
-    reading.append(
-      el("summary", "Check text read on this device"),
-      el("p", text || "No readable text on this device."),
-    );
-    area.append(reading);
+    const local = readBottle(crop)
+      .then((value) => value.slice(0, 600).trim())
+      .catch(() => "")
+      .then((text) => {
+        if (current(n)) {
+          reading.append(
+            el("summary", "Check text read on this device"),
+            el("p", text || "No readable text on this device."),
+          );
+          area.append(reading);
+        }
+        return text;
+      });
     const session = await availability;
     const expires = session?.expires;
     const ready =
@@ -127,22 +108,33 @@ export function livePanel(form) {
       Number.isSafeInteger(expires) &&
       expires > Date.now();
     if (!current(n)) return;
-    if (!ready)
+    if (!ready) {
+      status.textContent =
+        "Cloudflare unavailable. Reading offline… Nothing sent.";
+      const text = await local;
+      if (!current(n)) return;
       return fallback(
         text,
         expires && expires <= Date.now()
-          ? "Live access expired. Nothing was sent."
-          : "Live testing unavailable. Nothing was sent.",
+          ? "Live access expired. Offline only. Nothing was sent."
+          : "Cloudflare unavailable. Offline only. Nothing was sent.",
       );
+    }
     status.textContent =
-      "Nothing sent yet. Sending shares this crop and its OCR text with the private preview server. Only the pictured crop goes to Cloudflare Workers AI for Gemma analysis.";
+      "Gemma available. Send only a label you may share. Cloudflare receives the image shown. The private preview also receives its text.";
     button("Send this crop to Cloudflare", async () => {
+      if (!current(n)) return;
+      review.replaceChildren();
+      status.textContent = "Finishing the device scan before sending…";
+      const text = await local;
       if (!current(n)) return;
       if (Date.now() >= expires)
         return fallback(text, "Live test expired. Nothing was sent.");
       review.replaceChildren();
       status.textContent = "Checking this label with Cloudflare…";
       request = new AbortController();
+      const controller = request;
+      const timeout = setTimeout(() => controller.abort(), 32000);
       try {
         const response = await fetch("./gemma-review", {
           method: "POST",
@@ -153,7 +145,7 @@ export function livePanel(form) {
             "X-Label-Consent": "cloudflare-once",
           },
           body: JSON.stringify({ png: crop, text, consent: true }),
-          signal: AbortSignal.any([request.signal, AbortSignal.timeout(32000)]),
+          signal: controller.signal,
         });
         if (response.status === 429 && current(n))
           return fallback(
@@ -265,46 +257,36 @@ export function livePanel(form) {
       } catch {
         if (current(n))
           fallback(text, "Live analysis failed. No automatic retry.");
+      } finally {
+        clearTimeout(timeout);
       }
     });
-    button("Use offline only", () => fallback(text, "Nothing was sent."));
+    button("Use offline only", async () => {
+      review.replaceChildren();
+      status.textContent = "Reading offline… Nothing sent.";
+      const text = await local;
+      if (current(n)) useOffline(text);
+    });
   }
-  for (const input of panel.querySelectorAll("input"))
-    input.onchange = async () => {
-      const file = input.files[0];
-      input.value = "";
-      if (!file) return;
+  return (canvas, offline) => {
+    form.querySelector(".scan-note").textContent =
+      "Only share a label you have permission to test. Adjust the crop below if needed.";
+    form.scanCrop = (crop) => {
       reset();
-      const n = generation;
-      status.textContent = "Preparing local preview…";
-      try {
-        const image = await createImageBitmap(file);
-        if (!current(n)) {
-          image.close();
-          return;
-        }
-        const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
-        const c = document.createElement("canvas");
-        c.width = Math.max(1, Math.round(image.width * scale));
-        c.height = Math.max(1, Math.round(image.height * scale));
-        c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
-        image.close();
-        labelFocus(
-          area,
-          c.toDataURL("image/png"),
-          (crop) => inspect(crop, n),
-          650,
-        );
-        for (const slider of [...area.querySelectorAll("input")].slice(0, 2))
-          slider.value = "100";
-        area.querySelector("p").textContent =
-          "Keep the full brand at the top and variety at the bottom. Crop out people and private details.";
-        area.querySelector("button").textContent = "Review crop on device";
-        area.querySelector("details").open = true;
-        status.textContent = "";
-      } catch {
-        if (current(n))
-          fallback("", "Cannot open this photo. Nothing was sent.");
-      }
+      panel.setAttribute("open", "");
+      useOffline = (text) => {
+        stop();
+        form.querySelector(".scan-note").textContent =
+          "Offline review on this device. Choose a new photo to scan again.";
+        offline(text || undefined, crop);
+      };
+      inspect(crop, generation);
     };
+    const scale = Math.min(1, 650 / Math.max(canvas.width, canvas.height));
+    const small = el("canvas");
+    small.width = Math.max(1, Math.round(canvas.width * scale));
+    small.height = Math.max(1, Math.round(canvas.height * scale));
+    small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
+    form.scanCrop(small.toDataURL("image/png"));
+  };
 }

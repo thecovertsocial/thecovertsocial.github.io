@@ -219,7 +219,12 @@ export function attachCatalog(form, fresh, prices) {
     if (!form.isConnected || data.ticket !== job) return;
     if (data.unavailable) {
       form.dispatchEvent(new Event("gift:catalog-error"));
-      note("Local index unavailable. Enter the label manually.");
+      note(
+        "Offline catalog unavailable. Check your connection and retry, or enter the bottle manually.",
+      );
+      box.append(
+        button("Retry offline catalog", () => search({ reset: false })),
+      );
       return;
     }
     const { candidates, hints, listing } = data;

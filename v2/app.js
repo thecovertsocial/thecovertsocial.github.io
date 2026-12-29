@@ -847,7 +847,7 @@ function edit(x) {
  <label class="file">${icon(PhotoIcon)} Photo library<input type="file" accept="image/*" id="photo"></label>
  ${btn("camera", "Scan barcode", ScanBarcode)}
  <button type="button" class="manual">${icon(Plus)} Enter name</button></div>
- <p class="scan-note">Label reading stays on this device.${gift ? " First use downloads the reader." : ""}</p>
+ <p class="scan-note">${lab && !x ? "Review your photo here. Choose Cloudflare AI or scan offline. Nothing uploads automatically." : "Label reading stays on this device." + (gift ? " First use downloads the reader." : "")}</p>
  <div id="preview"></div>
  ${input("name")}${gift ? '<div id="label-help" class="label-help" aria-live="polite"></div>' : ""}${!gift && !x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
  <div class="coreFields">${fields("brand category status qty")}</div>
@@ -871,10 +871,13 @@ function edit(x) {
     [...types, ...choices.map((r) => r.category)],
     [...statuses, ...state.rows.map((r) => r.status)],
   );
+  let scanPanel;
   if (__GIFT_MODE__) {
     attachCatalog(form, !x, () => showPrices(form));
     if (__GIFT_MODE__ === "lab" && !x)
-      import("./scan-lab.js").then(({ practice }) => practice(form));
+      scanPanel = import("./scan-lab.js")
+        .then(({ practice }) => practice(form))
+        .catch(() => null);
     form.addEventListener("gift:catalog-error", () => signal("catalog"));
     form.addEventListener("gift:lookup", (e) =>
       identify(e.detail, true).catch((err) => toast(err.message)),
@@ -897,6 +900,7 @@ function edit(x) {
     $("#" + id).onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
+      e.target.value = "";
       const ticket = ++capture;
       try {
         const image = await createImageBitmap(file),
@@ -921,6 +925,16 @@ function edit(x) {
         const photo = draft.photo;
         const active = () =>
           form.isConnected && capture === ticket && draft.photo === photo;
+        if (scanPanel) {
+          const analyze = await scanPanel;
+          if (!active()) return;
+          if (analyze) {
+            analyze(c, (text, crop) => readLabel(false, crop, text));
+            return;
+          }
+          form.querySelector(".scan-note").textContent =
+            "Live scanner unavailable. Reading offline only. Nothing sent.";
+        }
         try {
           const reader = await barcodeReader();
           if (!active()) return;
@@ -1030,7 +1044,7 @@ async function identify(code, external = false) {
     );
   }
 }
-async function readLabel(standard = false, crop) {
+async function readLabel(standard = false, crop, priorText) {
   const form = $("#editor"),
     photo = draft.photo;
   const zone = $("#matches");
@@ -1039,7 +1053,7 @@ async function readLabel(standard = false, crop) {
   zone.innerHTML = '<p role="status">Reading label on this device…</p>';
   try {
     const text = __GIFT_MODE__
-      ? await readBottle(crop || photo, standard)
+      ? (priorText ?? (await readBottle(crop || photo, standard)))
       : await recognize(photo);
     if (!form.isConnected || draft.photo !== photo || current !== scanRequest)
       return;
@@ -1143,15 +1157,24 @@ async function readLabel(standard = false, crop) {
 
 function preview() {
   $("#preview").innerHTML = draft.photo
-    ? `<div class="row">${art(draft)}${btn("ocr", "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
+    ? `<div class="row">${art(draft)}${btn("ocr", lab ? "Read offline" : "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
     : "";
   if (__GIFT_MODE__ && draft.photo) {
-    labelFocus($("#preview"), draft.photo, (crop) => {
-      const form = $("#editor");
-      form.dispatchEvent(new Event("gift:photo"));
-      readLabel(false, crop);
-      $("#matches").scrollIntoView({ block: "center" });
-    });
+    labelFocus(
+      $("#preview"),
+      draft.photo,
+      (crop) => {
+        const form = $("#editor");
+        form.dispatchEvent(new Event("gift:photo"));
+        if (lab && form.scanCrop) {
+          form.scanCrop(crop);
+          return;
+        }
+        readLabel(false, crop);
+        $("#matches").scrollIntoView({ block: "center" });
+      },
+      lab ? 650 : 1100,
+    );
   }
 }
 function suggest(q, external) {
@@ -1824,7 +1847,10 @@ async function act(key) {
   }
   if (a === "lookup")
     return identify($("#editor").elements.barcode.value, true);
-  if (a === "ocr") return readLabel();
+  if (a === "ocr") {
+    $("#editor").dispatchEvent(new Event("gift:photo"));
+    return readLabel();
+  }
   if (a === "external") {
     prefs.external = !prefs.external;
     theme();

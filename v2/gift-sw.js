@@ -17,7 +17,11 @@ self.addEventListener("install", (event) => {
             .filter((f) => !optional.has(url(f)))
             .map(
               (f) =>
-                new Request(url(f), { cache: "reload", credentials: "omit" }),
+                new Request(url(f), {
+                  cache: "reload",
+                  credentials: privateLab ? "same-origin" : "omit",
+                  redirect: "error",
+                }),
             ),
         ),
       ),

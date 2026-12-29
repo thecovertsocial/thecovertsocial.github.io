@@ -11,7 +11,10 @@ env.wasm.wasmPaths = {
 };
 const load = async (file) => {
   const res = await fetch("./" + file, {
-    credentials: "omit",
+    credentials:
+      typeof __GIFT_MODE__ !== "undefined" && __GIFT_MODE__ === "lab"
+        ? "same-origin"
+        : "omit",
     redirect: "error",
   });
   if (!res.ok) throw Error("Missing model");

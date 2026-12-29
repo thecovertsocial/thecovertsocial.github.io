@@ -77,7 +77,7 @@ export function practice(form) {
   panel.id = "gemma-practice";
   panel.append(el("summary", "Try Gemma • public labels (replay)"), content);
   form.querySelector("footer").before(panel);
-  livePanel(form);
+  const scan = livePanel(form);
   const stop = () => panel.remove();
   for (const event of [
     "input",
@@ -96,7 +96,7 @@ export function practice(form) {
       content.textContent = "Loading reviewed examples…";
       try {
         const res = await fetch("./gemma-practice.json", {
-          credentials: "omit",
+          credentials: "same-origin",
           redirect: "error",
           cache: "no-store",
         });
@@ -195,4 +195,5 @@ export function practice(form) {
     },
     { once: true },
   );
+  return scan;
 }

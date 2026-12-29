@@ -205,7 +205,8 @@ const files = [
     .map((f) => "./" + f),
 ];
 if (pages) write(".nojekyll", "");
-const worker = readFileSync("gift-sw.js", "utf8");
+const worker =
+  "const privateLab=" + lab + ";\n" + readFileSync("gift-sw.js", "utf8");
 const hash = createHash("sha256").update(worker);
 for (const file of files.slice(1))
   hash.update(file).update(readFileSync(path(file)));

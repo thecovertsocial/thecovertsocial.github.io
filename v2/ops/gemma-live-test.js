@@ -151,31 +151,27 @@ try {
     clock += scenario === "expired" ? 700000 : 5000;
     const before = calls;
     await page.locator('[data-act="Add bottle"]').first().click();
-    await panel.locator("summary").click();
-    await panel
-      .locator('input[type="file"]')
-      .nth(scenario === "ok" ? 0 : 1)
-      .setInputFiles(
-        mode === "unlisted"
-          ? {
-              ...file,
-              buffer: Buffer.from(
-                await page.evaluate(
-                  () =>
-                    document.createElement("canvas").toDataURL().split(",")[1],
-                ),
-                "base64",
+    await page.locator(scenario === "ok" ? "#camera" : "#photo").setInputFiles(
+      mode === "unlisted"
+        ? {
+            ...file,
+            buffer: Buffer.from(
+              await page.evaluate(
+                () =>
+                  document.createElement("canvas").toDataURL().split(",")[1],
               ),
-            }
-          : file,
-      );
+              "base64",
+            ),
+          }
+        : file,
+    );
     assert.equal(
       await page
         .locator("#editor footer")
         .evaluate((e) => getComputedStyle(e).position),
       "static",
     );
-    await panel.getByText("Review crop on device").click();
+
     if (mode !== "expired") {
       const send = panel.getByText("Send this crop to Cloudflare");
       await send.waitFor();
@@ -216,14 +212,14 @@ try {
     } else {
       assert.equal(await panel.getByText("Confirm and save bottle").count(), 0);
       const fallback = panel.getByText("Show offline suggestions");
-      await fallback.waitFor();
+      if (mode !== "offline") await fallback.waitFor();
       if (mode === "uncertain") {
         await panel.getByText(/Possible bottle · Buffalo Trace/).waitFor();
         await panel.getByText(/measurement is unclear/).waitFor();
       } else assert.equal(await panel.getByText(/Possible bottle/).count(), 0);
       assert.equal(await draft.inputValue(), "");
       assert.equal(await panel.getByText("Confirm and fill draft").count(), 0);
-      await fallback.click();
+      if (mode !== "offline") await fallback.click();
       await page
         .locator("#label-help button")
         .filter({ hasText: "Buffalo Trace" })

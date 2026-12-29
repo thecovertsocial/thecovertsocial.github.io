@@ -79,7 +79,8 @@ try {
         () => (document.documentElement.style.fontSize = "125%"),
       );
     await click("Add bottle");
-    await p.waitForSelector("#live-label");
+    await p.waitForSelector("#live-label", { state: "attached" });
+    await p.getByText(/Choose Cloudflare AI or scan offline/).waitFor();
     await check("add");
     await button("Enter name").click();
     const name = p.locator("#editor [name=name]");
