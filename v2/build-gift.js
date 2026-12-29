@@ -178,6 +178,13 @@ await build({
   splitting: true,
   chunkNames: "module-[hash]",
   define: {
+    __BRANDS__: JSON.stringify([
+      ...new Set(
+        JSON.parse(gunzipSync(verifyCatalog()))
+          .map((row) => row.brand)
+          .filter(Boolean),
+      ),
+    ]),
     __LABEL_INDEX__: JSON.stringify(
       JSON.parse(gunzipSync(verifyFeeds())).labels,
     ),

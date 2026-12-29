@@ -1,5 +1,11 @@
 # Covert Social development handoff
 
+## 2.1 · Mobile collection and scan flow
+
+The private lab now uses the development collection, detail, editor and display controls. Brand search combines the pinned local index, imported references and the current collection. An unlisted bottle can be entered by hand. Offline recognition and optional Gemma review are separate actions. A transcription without catalog verification needs explicit confirmation, and only copies the name and brand. Replay samples are distinct from live scans. The temporary live credential expires independently of this branch. No production release or migration is included.
+
+Run `npm run build:lab`, start `node serve-lab.js 3000` and run `node premium-test.js 3000` from v2. The test uses synthetic data and four Chromium mobile viewports. Check Safari camera capture, VoiceOver, device text scaling, offline installation and mixed-spirit photos on hardware before release. Existing price references are dated and incomplete. Keep editable color palettes, custom section names and advanced layout personalization on the future wishlist.
+
 ## 2.1 · Live public crop diagnostics
 
 The Cloudflare connector reached Workers AI without new token bindings. [Four live calls](GEMMA-TRIAL.md) used 30.03 Neurons. Both test requests and both public crops returned a consistent unverified model suffix. Adding the explicit body model did not resolve it. No output passed strict model identity. The diagnostic field comparison found four of five hits for each reader, with different errors. Keep the offline scanner and manual confirmation.

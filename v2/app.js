@@ -1,3 +1,4 @@
+import { editorControls, settingsSearch, picker } from "./mobile-ui.js";
 import { mountMarket } from "./gift-market.js";
 import { createRefresh, compatiblePhoto } from "./intelligence/refresh.js";
 import { readBottle } from "./vision-reader.js";
@@ -30,6 +31,7 @@ import {
   X,
   Eye,
   EyeOff,
+  ScanLine,
   ScanBarcode,
   Camera,
   Share2,
@@ -39,6 +41,7 @@ import {
   ArrowRight,
   Bookmark,
   Download,
+  Image as PhotoIcon,
   createElement,
 } from "lucide";
 import { get, set, del, update } from "idb-keyval";
@@ -75,6 +78,8 @@ const opts = (values, v) =>
     .join("");
 const select = (k, label, vs, v) =>
   `<label>${label}<select name="${k}">${opts(vs, v)}</select></label>`;
+const segments = (key, label, choices, value) =>
+  `<fieldset class="segments"><legend>${esc(label)}</legend>${choices.map((c) => `<label><input type="radio" name="${key}" value="${esc(c)}" ${c === (choices.includes(value) ? value : choices[0]) ? "checked" : ""}><span>${esc(c || "None")}</span></label>`).join("")}</fieldset>`;
 const submit = (s) =>
   `<button class="primary" type="submit">${s} ${icon(ArrowRight)}</button>`;
 const money = (n) =>
@@ -564,7 +569,7 @@ const art = (x) =>
 const nav = [
   ["Collection", Library],
   ["Wishlist", Bookmark],
-  ["Add bottle", Plus],
+  ["Add bottle", ScanLine],
   ["Insights", ChartNoAxesColumn],
   ["Settings", Settings],
 ];
@@ -573,7 +578,7 @@ function render() {
     mine = state.me === state.owner;
   const navHTML = guest
     ? ""
-    : `<nav>${nav.map(([p, i]) => btn(p, p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
+    : `<nav>${nav.map(([p, i]) => btn(p, p === "Add bottle" ? "Scan & add" : p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
   app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (lab ? "2.1 preview · test data · reload to reset" : (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only") + "</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
  ${review || state.pending || offline ? `<div role="status" class="syncState">${offline ? "Offline · " : ""}${review ? "Changes need review" : state.pending ? "Edits saved locally · awaiting sync" : trusted() ? "Editing on this device" : "Read only"} ${btn("refresh", review ? "Review" : "Sync now", RefreshCw)}</div>` : ""}
  ${!guest && !mine ? `<p>Managing ${esc(state.owner)}</p>` : ""}
@@ -616,9 +621,42 @@ function render() {
          .join("")}</div>`
      : ""
  }
- <div id="results"></div>${guest ? ci.attribution : ""}`
+ <div id="spiritBar" class="spiritBar" role="group" aria-label="Filter by spirit"></div><div id="results"></div>${guest ? ci.attribution : ""}`
  }</section>`;
+  if (page === "Settings") settingsSearch(app);
   if ($("#results")) {
+    const bar = $("#spiritBar");
+    const spirits = [
+      ...new Set([
+        "All spirits",
+        ...state.rows.map((x) => x.category).filter(Boolean),
+        category,
+      ]),
+    ];
+    if (spirits.length > 1)
+      for (const name of spirits) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = name;
+        button.setAttribute("aria-pressed", String(category === name));
+        button.onclick = () => {
+          category = name;
+          for (const other of bar.children)
+            other.setAttribute("aria-pressed", String(other === button));
+          document
+            .querySelector('[data-act="filter"]')
+            .classList.toggle(
+              "selected",
+              !!(category !== "All spirits" || min || locationFilter),
+            );
+          results();
+        };
+        bar.append(button);
+      }
+    const activeSpirit = bar.querySelector("[aria-pressed=true]");
+    if (activeSpirit)
+      bar.scrollLeft = activeSpirit.offsetLeft - bar.offsetLeft - 5;
+
     $("#search").oninput = (e) => {
       query = e.target.value;
       results();
@@ -669,7 +707,7 @@ function results() {
           : b.i - a.i,
   );
   $("#results").innerHTML =
-    `<div class="row"><p>${rows.length} ${rows.length === 1 ? "selection" : "selections"} · ${esc(order)}</p>${guest ? "" : btn("random", "Surprise me", Shuffle, "link")}</div>` +
+    `<div class="row"><p role="status">${rows.length} ${rows.length === 1 ? "selection" : "selections"} · ${esc(order)}</p>${guest ? "" : btn("random", "Surprise me", Shuffle, "link")}</div>` +
     (rows.length
       ? `<div class="cards ${prefs.list ? "list" : ""}">${rows.map((x) => `<article><button data-act="view:${x.i}">${art(x)}<span class="info"><small>${esc(x.category || x.brand || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`).join("")}</div>`
       : `<div class="empty">${icon(Wine)}<h2>${state.rows.length ? "No matches" : "Your shelf awaits"}</h2><p>${state.rows.length ? "Try another search or filter." : guest ? "No bottles on display." : "Start with a label, a barcode or a name."}</p>${guest ? "" : btn(state.rows.length ? "clear" : "Add bottle", state.rows.length ? "Clear filters" : "Add your first bottle", Plus, "primary")}</div>`);
@@ -780,8 +818,8 @@ const input = (k) =>
         ? 'maxlength="180" placeholder="From label or catalog"'
         : 'maxlength="180" placeholder="Optional"',
       name: 'required maxlength="180"',
-      status: 'required list="statuses"',
-      category: 'list="types"',
+      status: "required",
+
       barcode: 'inputmode="numeric"',
       abv: 'min="0" max="100" step="any"',
       qty: 'min="0" max="99999" required',
@@ -804,23 +842,35 @@ function edit(x) {
   show(
     x && state.rows.some((r) => r.id === x.id) ? "Edit bottle" : "Add bottle",
     `<form id="editor">
- <div class="actions capture">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
- <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. ${gift ? "The first online scan downloads a 22 MB reader. " : ""}Search by name or barcode offline. Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
+ <div class="capture">
+ <label class="file primary">${icon(Camera)} Camera<input type="file" accept="image/*" capture="environment" id="camera"></label>
+ <label class="file">${icon(PhotoIcon)} Photo library<input type="file" accept="image/*" id="photo"></label>
+ ${btn("camera", "Scan barcode", ScanBarcode)}
+ <button type="button" class="manual">${icon(Plus)} Enter name</button></div>
+ <p class="scan-note">Label reading stays on this device.${gift ? " First use downloads the reader." : ""}</p>
+ <div id="preview"></div>
  ${input("name")}${gift ? '<div id="label-help" class="label-help" aria-live="polite"></div>' : ""}${!gift && !x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
- <div class="pair">${fields("brand category status qty")}</div>
- <datalist id="types">${opts(types)}</datalist><datalist id="statuses">${opts([...statuses, ...state.rows.map((x) => x.status)])}</datalist>
+ <div class="coreFields">${fields("brand category status qty")}</div>
+ <div class="pair codeRow">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
  <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${input("mashBill")}${input("source")}</details>
- <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${select("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><section class="priceSearch"><h3>Price references</h3>
+ <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${segments("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><section class="priceSearch"><h3>Price references</h3>
  <p>Check Open Prices sends just the barcode. Review dated USD observations before adding one to history. Your estimate stays unchanged.</p>
  ${btn("prices", "Check Open Prices", Search)}
  <div id="quotes" aria-live="polite"></div>${gift ? '<div id="listing" aria-live="polite"></div>' : ""}</section><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
- <details><summary>Organization & notes</summary>${select("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
- <footer>${x ? "" : '<label class="check"><input type="checkbox" id="batch">Scan another after saving</label>'}${submit("Save bottle")}</footer></form>`,
+ <details><summary>Organization & notes</summary>${segments("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
+ ${x ? "" : '<label class="check"><input type="checkbox" id="batch">Scan another after saving</label>'}<footer>${submit("Save bottle")}</footer></form>`,
   );
   preview();
   $("#editor").elements.namedItem("name").oninput = (e) =>
     suggest(e.target.value);
   const form = $("#editor");
+  const choices = [...state.rows, ...reference, ...references];
+  editorControls(
+    form,
+    [...choices.map((r) => r.brand), ...(__GIFT_MODE__ ? __BRANDS__ : [])],
+    [...types, ...choices.map((r) => r.category)],
+    [...statuses, ...state.rows.map((r) => r.status)],
+  );
   if (__GIFT_MODE__) {
     attachCatalog(form, !x, () => showPrices(form));
     if (__GIFT_MODE__ === "lab" && !x)
@@ -1268,9 +1318,23 @@ function history(x) {
   );
 }
 const detail = (x) =>
-  `<div class="detail">${art(x)}<dl>${Object.entries(labels)
+  `<div class="detail">${art(x)}<div class="specs">${[
+    ["category", "Spirit", ""],
+    ["proof", "Proof", ""],
+    ["abv", "ABV", "%"],
+    ["size", "Size", " mL"],
+  ]
+    .filter(([k]) => x[k] != null && x[k] !== "")
+    .map(
+      ([k, label, suffix]) =>
+        `<div><small>${label}</small><b>${esc(x[k])}${suffix}</b></div>`,
+    )
+    .join("")}</div><dl>${Object.entries(labels)
     .filter(
-      ([k]) => x[k] !== "" && x[k] != null && k !== "name" && k !== "favorite",
+      ([k]) =>
+        x[k] !== "" &&
+        x[k] != null &&
+        !["name", "favorite", "category", "proof", "abv", "size"].includes(k),
     )
     .map(([k, l]) => `<dt>${l}</dt><dd>${esc(x[k])}</dd>`)
     .join(
@@ -1306,11 +1370,12 @@ function view(i) {
   }
 }
 function settings() {
-  if (lab)
-    return `<h1>Test this build</h1><section><h2>Camera & prices</h2><p>Choose Add bottle, then Camera or Photo library. On the first online scan, the label reader downloads about 22 MB. Photographs stay in this tab. Use test bottles only.</p><p>Open Sample Reserve to compare fictional prices. Open a saved bottle to compare dated retail references when available. Refreshing clears this test collection. Account, sharing and sync tests run separately in the emulators.</p>${select("mode", "Appearance", themes, prefs.mode)}</section>`;
   const mine = state.owner === state.me;
-  return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
- ${btn("values", prefs.hideValue ? "Show card values" : "Hide card values")}</section>
+  const start = `<h1>Settings</h1><label class="search settingsSearch">${icon(Search)}<input type="search" id="settings-search" aria-label="Find a setting" placeholder="Find a setting"></label><div class="panels"><section><h2>Display</h2>${segments("mode", "Appearance", themes, prefs.mode || "System")}<button type="button" class="valueSwitch" role="switch" aria-label="Hide card values" aria-checked="${!!prefs.hideValue}" data-act="values">Hide card values <span>${prefs.hideValue ? "On" : "Off"}</span></button></section>`;
+
+  if (lab)
+    return `${start}<section><h2>Scan & privacy</h2><p>Camera and Photo library read labels on your device. Live Gemma sends a reviewed crop only with your permission. Sample scans replay previous results.</p><p>Test bottles stay in this tab. Reloading clears the collection.</p></section><section><h2>Price references</h2><p>Sample Reserve uses fictional prices. Other bottles may have dated retail references. Check the source, date and size before using an estimate.</p></section></div>`;
+  return `${start}<section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}</section>
  ${gift ? '<section class="install"><h2>Keep Covert Social close</h2><p>On iPhone, open this site in Safari, tap Share, then Add to Home Screen. Choose Open as Web App if offered.</p><p>Enable offline access below only on a private device. Keep a backup before clearing browser data.</p></section>' : ""}
  <section><h2>Local catalog</h2>${gift ? "<p>Name and photo matching checks 12,473 spirits on this device. Confirm the label, size and release. Prices are dated references.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${gift && mine ? `<h3>Automatic checks</h3><p>While this tab is active, check up to 16 exact bottle barcodes with Open Prices and Open Food Facts for recent retail observations and missing photos. Results appear for review and expire after 15 minutes. Nothing is saved automatically.</p>${btn("checkCatalogTab", research.active(state.me) ? "Stop background checks" : "Enable checks in this tab")}` : ""}${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
  ${gift ? `<section><h2>Device diagnostics</h2><p>Errors in this tab only. Nothing is sent or saved.</p><p>Label reader ${counts.ocr} · Catalog ${counts.catalog} · Images ${counts.image} · Interface ${counts.ui}</p></section>` : ""}
@@ -1651,13 +1716,33 @@ async function act(key) {
     const k = a === "layout" ? "list" : "hideValue";
     prefs[k] = !prefs[k];
     theme();
+    if (a === "values") {
+      const sw = $(".valueSwitch");
+      sw.setAttribute("aria-checked", String(!!prefs.hideValue));
+      sw.querySelector("span").textContent = prefs.hideValue ? "On" : "Off";
+      return;
+    }
     return render();
   }
-  if (a === "filter")
-    return show(
+  if (a === "filter") {
+    const choices = [
+      ...new Set([
+        "All spirits",
+        ...state.rows.map((x) => x.category).filter(Boolean),
+        category,
+      ]),
+    ];
+    show(
       "Filters",
-      `<form id="filterForm">${select("category", "Spirit", ["All spirits", ...state.rows.map((x) => x.category).filter(Boolean)], category)}${select("order", "Sort by", guest ? ["Name"] : ["Recently added", "Name", "Most valuable", "Rating"], order)}${guest ? "" : field("location", "Storage location", locationFilter) + field("min", "Minimum estimate ($)", min, "number")}${submit("Apply filters")}</form>`,
+      `<form id="filterForm"><label>Spirit<button type="button" class="filterSpirit" aria-haspopup="dialog">${esc(category)} ${icon(Search)}</button></label><input type="hidden" name="category" value="${esc(category)}">${segments("order", "Sort by", guest ? ["Name"] : ["Recently added", "Name", "Most valuable", "Rating"], order)}${guest ? "" : field("location", "Storage location", locationFilter) + field("min", "Minimum estimate ($)", min, "number")}${submit("Apply filters")}</form>`,
     );
+    const control = $("#filterForm .filterSpirit"),
+      fieldValue = $("#filterForm [name=category]");
+    control.onclick = () => picker(fieldValue, "Spirits", choices, false);
+    fieldValue.onchange = () =>
+      (control.firstChild.textContent = fieldValue.value + " ");
+    return;
+  }
   if (a === "clear") {
     clearFilters();
     page = "Collection";

@@ -195,7 +195,7 @@ try {
   await click("close");
   await p.locator('[data-act^="revoke:"]').first().click();
   await p.locator('[data-act^="revoke:"]').waitFor({ state: "detached" });
-  await p.locator("[name=mode]").selectOption({ label: "Dark" });
+  await p.getByRole("radio", { name: "Dark" }).check();
   await snap("settings");
   await audit();
   await click("Collection");

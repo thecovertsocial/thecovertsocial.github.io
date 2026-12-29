@@ -76,7 +76,7 @@ export function practice(form) {
     content = el("div");
   panel.id = "gemma-practice";
   panel.append(el("summary", "Try Gemma • public labels (replay)"), content);
-  form.querySelector("#preview").after(panel);
+  form.querySelector("footer").before(panel);
   livePanel(form);
   const stop = () => panel.remove();
   for (const event of [

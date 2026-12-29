@@ -199,7 +199,7 @@ try {
   await audit("insights");
   await act("Settings");
   await shot("11-settings", p, true);
-  await p.locator("[name=mode]").selectOption({ label: "Dark" });
+  await p.getByRole("radio", { name: "Dark" }).check();
   await act("Collection");
   await shot("12-dark");
   await act("scan");
@@ -235,7 +235,7 @@ try {
   );
   await guest.close();
   await act("Settings");
-  await p.locator("[name=mode]").selectOption({ label: "Light" });
+  await p.getByRole("radio", { name: "Light" }).check();
   await act("Collection");
   await p.setViewportSize({ width: 768, height: 1024 });
   await shot("15-tablet");
