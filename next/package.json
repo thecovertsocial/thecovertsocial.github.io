@@ -4,6 +4,6 @@
   "type": "module",
   "description": "Isolated prototype of the Covert Social collector experience. No dependencies, no build step.",
   "scripts": {
-    "test": "node --test tests/"
+    "test": "node --test tests/*.test.mjs"
   }
 }

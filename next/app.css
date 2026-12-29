@@ -825,3 +825,17 @@ button:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+/* Camera capture sheet — the preview keeps the label's own proportions so the
+   user can see whether the whole label is in frame before shooting. */
+.camera {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 16px;
+  background: #000;
+  margin: 10px 0 8px;
+}
+.camera[hidden] {
+  display: none;
+}

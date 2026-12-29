@@ -34,10 +34,14 @@ test("converts 43% ALC/VOL and 1.75 L correctly", () => {
   assert.equal(parsed.fields.age, 16);
 });
 
-test("flags a proof that disagrees with its ABV", () => {
+test("withholds a proof that disagrees with its ABV", () => {
+  // 50% ABV is 100 proof, so the printed 90 is wrong. The shipped 2.1 reader
+  // now owns this check and withholds both fields rather than keeping either.
   const parsed = parseLabel("HOUSE BOURBON 90 PROOF 50% ALC/VOL");
+  assert.equal(parsed.fields.proof, undefined);
+  assert.equal(parsed.fields.abv, undefined);
   assert.equal(parsed.warnings.length, 1);
-  assert.match(parsed.warnings[0], /disagree/);
+  assert.match(parsed.warnings[0], /more than one way/);
 });
 
 test("reads OCR confusions: PRO0F, ANT1QUE, WEL1ER", () => {

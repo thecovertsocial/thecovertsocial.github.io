@@ -1,0 +1,155 @@
+// Prototype for the isolated Standard-mode emulator only. Never deploy over V1.
+// users/{uid}/bottles/{id}: record map with immutable id, brand/name or tombstone.
+// users/{uid}/members/{member}: immutable manager role + one-use code.
+// users/{uid}/shared/current: owner UID and code for the vault this user joined.
+// users/{uid}/sharing/invite: private current invitation code and expiry (ms).
+// users/{uid}/guest/current: private current token.
+// invites/{code}: owner, expiry in ms and usedBy, initially empty.
+// guestViews/{token}: immutable owner-created snapshot with projected rows,
+// updated/expiry in ms. Token possession permits a single document get.
+// users/{owner}/research/{bottleId} is a separate queue. All keys required.
+// token string UUID, name and barcode bounded strings, blocked list of field keys,
+// phase enum, attempt integer 0..3, due Unix ms, result bounded JSON string.
+// researchGrants/{workerUid} contains owner (UID) and expires (Unix ms).
+// Grants are provisioned outside client apps. No client can read or write them.
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function mine(uid) {return request.auth != null && request.auth.uid == uid;}
+  function code(value) {return value is string && value.matches('^[0-9a-f]{48}$');}
+  function future(t,days) {return t is int && t > request.time.toMillis() &&
+    t <= request.time.toMillis() + days*86400000 + 60000;}
+  function canManage(owner) {
+   return mine(owner) || (request.auth != null &&
+    exists(/databases/$(database)/documents/users/$(owner)/members/$(request.auth.uid)));
+  }
+  function extraView(v) {
+      return v is map && v.keys().hasOnly(['photo','role','credit']) &&
+        v.role in ['Front','Back','Close-up'] && v.credit is string && v.credit.size() <= 2000 &&
+        v.photo is string && v.photo.size() <= 850000 &&
+        v.photo.matches('^data:image/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/=]+$');
+    }
+    function gallery(b) {
+      let a = b.get('extraPhotos', []);
+      return b.get('photoRole','Front') in ['Front','Back','Close-up'] &&
+        a is list && a.size() <= 2 &&
+        ((a.size()==0 && !('photoRole' in b)) || (b.photo is string && b.photo.size()>0)) &&
+        (a.size()<1 || extraView(a[0])) && (a.size()<2 || extraView(a[1]));
+    }
+    function validBottle(id) {
+   let b=request.resource.data.record;
+   return request.resource.data.keys().hasOnly(['record']) && b is map && b.id==id &&
+     ((b.keys().hasOnly(['id','deleted']) && b.deleted==true) ||
+      (!('deleted' in b) && b.name is string && b.name.size()>0 &&
+       b.name.size()<=180 && b.brand is string && b.brand.size()<=180 &&
+       (!('mashBill' in b) || (b.mashBill is string && b.mashBill.size()<=2000)) &&
+       (!('photoCredit' in b) || (b.photoCredit is string && b.photoCredit.size()<=2000)) &&
+       gallery(b) && b.keys().hasOnly(['mashBill','photoCredit','photoRole','extraPhotos',
+        'id','name','brand','category','type','edition','age','year','proof','abv',
+        'size','qty','distillery','country','region','status','price','value',
+        'date','location','rating','notes','favorite','photo','barcode','source',
+        'custom','tasting','valueSource','confidence','history','addedAt'])));
+  }
+  function validInvite(d) {
+   return d.keys().hasOnly(['owner','expires','usedBy']) && d.owner is string &&
+    d.usedBy is string && future(d.expires,1);
+  }
+  function claiming(owner,uid,c) {
+   let path=/databases/$(database)/documents/invites/$(c);
+   let before=get(path).data;
+   return mine(uid) && owner!=uid && code(c) && before.owner==owner &&
+    before.usedBy=='' && before.expires>request.time.toMillis() &&
+    getAfter(path).data.usedBy==uid;
+  }
+  function validPointer(uid,d) {
+   return d.keys().hasOnly(['owner','code']) && d.owner is string &&
+    claiming(d.owner,uid,d.code);
+  }
+  function validPublication(d) {
+   return d.keys().hasOnly(['token']) && code(d.token);
+  }
+  function validIssue(d) {
+   return d.keys().hasOnly(['code','expires']) && code(d.code) && future(d.expires,1);
+  }
+  function validView(d) {
+   return d.keys().hasOnly(['owner','rows','updated','expires']) &&
+    mine(d.owner) && d.rows is list && d.updated is int && future(d.expires,30);
+  }
+  function researcher(owner) {
+   let scope=/databases/$(database)/documents/researchGrants/$(request.auth.uid);
+   return request.auth!=null && request.auth.uid!=owner && exists(scope) &&
+    get(scope).data.owner==owner && get(scope).data.expires>request.time.toMillis();
+  }
+  function validResearch(d) {
+   return d.keys().hasOnly(['token','name','barcode','blocked','phase','attempt','due','result']) &&
+    d.token is string && d.token.matches('^[a-f0-9-]{36}$') &&
+    d.name is string && d.name.size()>0 && d.name.size()<=180 &&
+    d.barcode is string && d.barcode.size()<=32 &&
+    d.blocked is list && d.blocked.size()<=14 &&
+    d.blocked.hasOnly(['brand','category','distillery','age','abv','proof','mashBill','edition','size','region','country','year','type','source']) &&
+    d.phase in ['queued','failed','ready','review','manual','applied','dismissed'] &&
+    d.attempt is int && d.attempt>=0 && d.attempt<=3 &&
+    d.due is int && d.due>=0 && d.due<=request.time.toMillis()+600000 &&
+    d.result is string && d.result.size()<=32000;
+  }
+  function ownerJob(d) {
+   return (d.phase=='queued' && d.attempt==0 && d.result=='' && d.due==0) ||
+    (d.phase in ['applied','dismissed'] &&
+      d.diff(resource.data).affectedKeys().hasOnly(['phase','result']));
+  }
+  function workerResult(d) {
+   return resource.data.phase=='queued' && d.attempt==resource.data.attempt+1 &&
+     d.diff(resource.data).affectedKeys().hasOnly(['phase','attempt','due','result']) &&
+     ((d.phase in ['ready','review','manual'] && d.result.size()>0) ||
+      (d.phase=='failed' && d.attempt==3 && d.result=='') ||
+      (d.phase=='queued' && d.attempt<3 && d.result==''));
+  }
+  match /users/{owner}/research/{id} {
+   allow get: if mine(owner) || researcher(owner);
+   allow list: if mine(owner) || (researcher(owner) && request.query.limit<=10 && resource.data.phase=='queued');
+   allow create: if mine(owner) && validResearch(request.resource.data) &&
+     request.resource.data.phase=='queued' && ownerJob(request.resource.data);
+   allow update: if validResearch(request.resource.data) &&
+    ((mine(owner) && ownerJob(request.resource.data)) ||
+     (researcher(owner) && workerResult(request.resource.data)));
+   allow delete: if mine(owner);
+  }
+  match /users/{uid}/bottles/{id} {
+   allow read: if canManage(uid);
+   allow create: if canManage(uid) && validBottle(id) && !('deleted' in request.resource.data.record);
+   allow update: if canManage(uid) && validBottle(id) && !('deleted' in resource.data.record);
+  }
+  match /users/{owner}/members/{uid} {
+   allow get: if mine(owner) || mine(uid);
+   allow list,delete: if mine(owner);
+   allow create: if request.resource.data.keys().hasOnly(['role','code']) &&
+    request.resource.data.role=='manager' && claiming(owner,uid,request.resource.data.code);
+  }
+  match /users/{uid}/shared/current {
+   allow get: if mine(uid);
+   allow create,update: if mine(uid) && validPointer(uid,request.resource.data);
+  }
+  match /users/{uid}/sharing/invite {
+   allow get,delete: if mine(uid);
+   allow create,update: if mine(uid) && validIssue(request.resource.data);
+  }
+  match /users/{uid}/guest/current {
+   allow get,delete: if mine(uid);
+   allow create,update: if mine(uid) && validPublication(request.resource.data);
+  }
+  match /invites/{id} {
+   allow get: if request.auth!=null && code(id);
+   allow create: if code(id) && validInvite(request.resource.data) &&
+    mine(request.resource.data.owner) && request.resource.data.usedBy=='';
+   allow update: if validInvite(request.resource.data) && resource.data.usedBy=='' &&
+    mine(request.resource.data.usedBy) && !mine(resource.data.owner) &&
+    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy']);
+   allow delete: if mine(resource.data.owner);
+  }
+  match /guestViews/{token} {
+   allow get: if code(token) && resource.data.expires>request.time.toMillis();
+   allow create: if code(token) && validView(request.resource.data);
+   allow delete: if mine(resource.data.owner);
+  }
+ }
+}

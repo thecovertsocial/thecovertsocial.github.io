@@ -1,0 +1,17 @@
+{
+  "name": "covert-private-concierge",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@node-llama-cpp/linux-x64": "3.22.5",
+    "node-llama-cpp": "3.22.5",
+    "tripilot-model-qwen-part-1": "0.1.0-alpha.1",
+    "tripilot-model-qwen-part-2": "0.1.0-alpha.1",
+    "tripilot-model-qwen-part-3": "0.1.0-alpha.1",
+    "tripilot-model-qwen-part-4": "0.1.0-alpha.1",
+    "tripilot-model-qwen-part-5": "0.1.0-alpha.1"
+  },
+  "overrides": {
+    "tar": "8.2.0"
+  }
+}

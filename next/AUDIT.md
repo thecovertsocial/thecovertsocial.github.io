@@ -14,20 +14,29 @@ prototype's tests locally.
 
 ## 1. What the repository actually contains
 
+**Correction to the first version of this audit.** It said the repository had no
+editable source, no build system, no tests and no development branches. That was
+wrong, and wrong for a mundane reason: the working clone contained only `main`,
+so only the deployed bundle was visible. A `git fetch` brings in six development
+branches, and one of them holds the complete source tree.
+
 | Observation | Evidence |
 | --- | --- |
-| The application is a **pre-built bundle**, not source | `app.js` is 76 KB of minified esbuild output (87 physical lines); `module-*.js` are vendor chunks. No `.jsx`/`.ts`/`.vue` sources exist. |
-| No build system | No `package.json`, lockfile, bundler config, or CI workflow at the root. |
-| No tests | None in the repository. |
-| History is uploads, not development | 15 commits, all "Add files via upload" except the initial commit and a rename; the newest is "Covert Social 2.0 Pages release candidate from 92ab6e8". |
-| No development branches | `main` and `app-strategy-overhaul` point at the **same commit** (`7d34feb`); there is nothing to compare or review. |
-| Two parallel generations coexist | `firebase-sync.mjs`, `guest-*.mjs`, `sync-core.mjs` (readable, v1.3-era) are dead code — nothing imports them; the bundle has its own implementation. |
+| `main` is the deployed artifact only | 76 KB minified `app.js`, `module-*.js` vendor chunks, `label-core.js` + `label-worker.js` + `eng.traineddata.gz` (OCR), `catalog.bin` (gzip JSON, 12,473 rows). No sources. |
+| **The editable source tree exists on `covert-social-v2.1`** (`24eea01`) | 175 files under `v2/`: `app.js` (2,495 lines), `catalog.js`, `recognize.js`, `label-facts.js`, `bottle-vision.js` (PaddleOCR ONNX worker), `vision-reader.js`, `mobile-ui.js`, `merge.js`, `projection.js`, `validation.js`, `scan-live.js`, `gift-*.js`, `ops/`, `docs/` and 30+ test files. |
+| It has a build system | `v2/package.json`: esbuild, `npm run build` / `build:gift` / `build:pages` / `build:lab`, Node ≥ 24, pinned lockfile. |
+| It has a real test suite and CI | `npm run test:all` chains ten node test files plus the gallery test; `test:pages`, `test:staging`, `test:rules` (Firebase emulator); `.github/workflows/covert-v2.yml` runs Chromium **and mobile WebKit**. |
+| History is real development | 60+ commits on the branch, each with a measured claim in `v2/PROGRESS.md`. |
+| Six development branches exist | `covert-social-v2.1` (most advanced), `covert-social-v2`, `covert-social-gift-release`, `covert-social-verify-7d34feb`, `covert-social-pages-rc`, `development/v2`. `main` = `covert-social-pages-rc` = `7d34feb`. |
+| Two generations coexist at the root | `firebase-sync.mjs`, `guest-*.mjs`, `sync-core.mjs` are unimported by `main`'s bundle, but they are the live modules of the 2.1 single-file build. |
 
-**Consequence.** Any change to the real app means hand-editing minified output,
-and there is no way to review, test, or bisect it. Recovering a source tree is
-the single highest-leverage engineering task, and it should come before any
-feature work. Everything else in this document is about what to build once that
-exists.
+**Consequence (revised).** Nothing needs reverse-engineering: the source was
+copied from `covert-social-v2.1` into `v2/` on this branch, unchanged, so it can
+be read, diffed and built here. The real risk is narrower and more interesting —
+`PROGRESS.md` says "Never merge the source tree directly into the Pages root",
+and nothing on `main` has ever been rebuilt from `v2/`. The deployed app and the
+maintained source have drifted apart by design, with no automated link between
+them. See `COMPARISON.md`.
 
 ---
 
@@ -188,6 +197,10 @@ app's own `catalog.bin`:
   credentials and I did not create any.
 - Real market prices: no licensed feed was used, and the prototype's tier table
   is explicitly illustrative.
-- Camera OCR capture in the prototype: the OCR runtime lives inside the minified
-  `app.js` bundle, so the prototype ships a recognition engine over label text
-  and a documented adapter seam rather than a half-working camera path.
+- Camera OCR capture on real hardware. The prototype now reads labels with the
+  same Tesseract worker, wasm runtime and English model the shipped app uses, and
+  that pipeline was measured in the verification browser on a synthetic label
+  (1.99 s, exact text). A real camera gesture could not be driven — the
+  verification browser has no camera device — and no photograph of a real bottle
+  was read. Photo accuracy on a physical iPhone is still unmeasured here; the
+  team's own figures in `v2/REAL-PHOTOS.md` are the only real-photo evidence.

@@ -1,0 +1,11 @@
+{
+  "emulators": {
+    "auth": { "host": "127.0.0.1", "port": 9298 },
+    "firestore": { "host": "127.0.0.1", "port": 8398 },
+    "hub": { "host": "127.0.0.1", "port": 4497 },
+    "logging": { "host": "127.0.0.1", "port": 4597 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  },
+  "firestore": { "rules": "gift-compat.rules" }
+}

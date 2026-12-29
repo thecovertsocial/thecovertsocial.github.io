@@ -11,6 +11,7 @@
    metadata, distillery resolution and an explainable score. */
 
 import { GENERIC, normalizeText, tokenize, distinctive, nameKey, skeleton } from "./text.js";
+import { mergeShippedFacts } from "./facts.js";
 
 const PROOF = /\b(\d{2,3}(?:\.\d)?)\s*(?:PROOF|PROOF\.|°)\b/;
 const ABV = /\b(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:ALC|ALCOHOL|ABV|BY\s*VOL)?/;
@@ -23,6 +24,10 @@ const FLOOR = /\bFLOOR\s*(?:NO\.?\s*)?(\d+)/;
 const WAREHOUSE = /\bWAREHOUSE\s*([A-Z0-9]{1,3})\b/;
 const BARREL = /\bBARREL\s*(?:NO\.?\s*|#\s*)?([A-Z0-9]{1,6})\b/;
 const DSP = /\bDSP[-\s]?([A-Z]{2})?[-\s]?(\d{1,5})\b/;
+// Some labels print the caption above its value ("PROOF" then "101").
+const PROOF_CAPTION = /\bPROOF\b[^\S\r\n]*\r?\n[^\S\r\n]*(\d{2,3}(?:[.,]\d{1,2})?)\b/i;
+// "SMALL BATCH" is a category, never a batch number.
+const BATCH_ID = /(?<!SMALL )\bBATCH\b[\s:#-]*(?:NO\.?\s*)?([A-Z0-9][A-Z0-9-]{3,15})\b/i;
 
 /** Edition / production flags that materially change a bottle's identity. */
 export const FLAGS = [
@@ -73,6 +78,11 @@ export function parseLabel(raw) {
 
   const proof = PROOF.exec(normalized);
   if (proof) fields.proof = num(proof[1]);
+  // Caption-above-value layout, read from the raw text before newlines collapse.
+  if (!fields.proof) {
+    const caption = PROOF_CAPTION.exec(raw);
+    if (caption) fields.proof = num(caption[1]);
+  }
 
   const abv = ABV.exec(normalized);
   if (abv) fields.abv = num(abv[1]);
@@ -90,8 +100,19 @@ export function parseLabel(raw) {
     if (l) fields.size = Math.round(num(l[1]) * 1000);
   }
 
-  // A year is only a release year if it is not part of proof/abv/size/rick text.
-  const year = YEAR.exec(normalized.replace(PROOF, " ").replace(ABV, " ").replace(SIZE_ML, " "));
+  // An explicit batch code carries the bottle's identity (Booker's 2023-01,
+  // Elijah Craig B520) and its digits are not a release year.
+  const batch = BATCH_ID.exec(raw);
+  if (batch && /\d/.test(batch[1]) && !/^\d+-?(?:PROOF|ML|CL|L|Y|YO|YEARS?|YRS?)$/i.test(batch[1]))
+    fields.edition = `Batch ${batch[1].toUpperCase()}`;
+
+  // A year is only a release year if it is not part of proof/abv/size/batch text.
+  const yearSource = normalized
+    .replace(PROOF, " ")
+    .replace(ABV, " ")
+    .replace(SIZE_ML, " ")
+    .replace(/(?<!SMALL )\bBATCH\b[\s:#-]*(?:NO\.?\s*)?[A-Z0-9-]*/i, " ");
+  const year = YEAR.exec(yearSource);
   if (year && !(age && Number(age[1]) === Number(year[1]))) fields.year = num(year[1]);
 
   const rick = RICK.exec(normalized);
@@ -108,6 +129,11 @@ export function parseLabel(raw) {
 
   const category = CATEGORY_HINTS.find(([, re]) => re.test(normalized));
   if (category) fields.category = category[0];
+
+  // The shipped 2.1 reader owns proof/ABV/age/size/release year/batch and
+  // withholds a field it cannot read unambiguously. Run it last so it wins.
+  const shipped = mergeShippedFacts(fields, raw);
+  warnings.push(...shipped.notes);
 
   // Consistency checks the current app does not perform.
   if (fields.proof && fields.abv) {
@@ -178,12 +204,62 @@ const isInitial = (token) => /\./.test(token) || /^[A-Z]{1,2}$/.test(token);
  * @param {{fields: object, normalized: string, tokens: string[]}} parsed
  * @param {{limit?: number}} [options]
  */
+/**
+ * Split an OCR-joined word back into catalogue words.
+ *
+ * Cameras and Tesseract both lose the space in "WELLER FULL PROOF" and
+ * "JIM BEAM DEVIL'S CUT". The shipped 2.1 notes call this out as a known
+ * failure. A token the catalogue has never seen is segmented into the cheapest
+ * run of 2–4 real catalogue tokens; unknown tokens are left alone.
+ *
+ * @param {string[]} tokens
+ * @param {ReturnType<typeof createIndex>} index
+ */
+function expandJoined(tokens, index) {
+  const out = [];
+  let splits = 0;
+  for (const token of tokens) {
+    const key = skeleton(token);
+    if (key.length < 9 || splits >= 2 || index.idf.has(key)) {
+      out.push(token);
+      continue;
+    }
+    const best = new Array(key.length + 1).fill(null);
+    best[0] = { cost: 0, parts: [] };
+    for (let end = 1; end <= key.length; end++) {
+      for (let start = 0; start < end; start++) {
+        const sofar = best[start];
+        if (!sofar || sofar.parts.length >= 4) continue;
+        const piece = key.slice(start, end);
+        if (piece.length < 3 || !index.idf.has(piece)) continue;
+        const cost = sofar.cost + index.idf.get(piece) + 1;
+        if (!best[end] || cost < best[end].cost) best[end] = { cost, parts: [...sofar.parts, piece] };
+      }
+    }
+    const found = best[key.length];
+    if (found && found.parts.length >= 2) {
+      out.push(...found.parts);
+      splits++;
+    } else {
+      out.push(token);
+    }
+  }
+  return out;
+}
+
 export function search(index, parsed, { limit = 6 } = {}) {
-  const labelTokens = distinctive(parsed.tokens).map(skeleton);
+  const expanded = expandJoined(parsed.tokens, index);
+  const labelTokens = distinctive(expanded).map(skeleton);
   if (!labelTokens.length) return [];
+  // Every label word counts towards the score, not only the distinctive ones.
+  // In this catalogue the expression lives in `style` ("Full Proof",
+  // "Antique 107", "Cask Strength"), and those words are exactly the ones a
+  // generic-word filter would drop — which is what makes sibling releases
+  // indistinguishable. IDF already keeps common words cheap.
+  const allTokens = new Set(expanded.map(skeleton));
 
   // Candidate generation: entries sharing at least one distinctive label token.
-  const hits = new Map(); // entry index -> matched tokens
+  const hits = new Map(); // entry index -> generation tokens
   for (const token of labelTokens) {
     const list = index.postings.get(token);
     if (!list) continue;
@@ -195,9 +271,10 @@ export function search(index, parsed, { limit = 6 } = {}) {
   }
 
   const results = [];
-  for (const [i, matched] of hits) {
+  for (const i of hits.keys()) {
     const entry = index.entries[i];
     const weighted = index.entryTokens[i];
+    const matched = new Set([...allTokens].filter((t) => weighted.has(t)));
 
     let totalWeight = 0;
     for (const [t, w] of weighted) totalWeight += weightOf(index, t) * w;

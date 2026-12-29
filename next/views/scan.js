@@ -4,6 +4,7 @@ import { parseList } from "../engine/intake.js";
 import { loadCatalog, catalogReady } from "../lib/catalog.js";
 import { SAMPLE_LABELS } from "../data/demo.js";
 import { newId } from "../lib/store.js";
+import { openCameraSheet } from "./camera.js";
 
 export function renderScan(ctx) {
   const status = h("p", { class: "tiny faint" }, "Catalogue loads on first scan and stays in memory.");
@@ -255,6 +256,22 @@ export function renderScan(ctx) {
         { class: "row between" },
         h("h3", {}, "Identify a label"),
         h("span", { class: "tag gold" }, catalogReady() ? "catalogue ready" : "offline catalogue"),
+      ),
+      h(
+        "button",
+        {
+          class: "btn primary block",
+          onClick: () =>
+            openCameraSheet({
+              ctx,
+              onText: (text) => {
+                input.value = text;
+                recognize(text);
+              },
+            }),
+        },
+        icon("camera", 18),
+        "Scan with the camera",
       ),
       input,
       h(

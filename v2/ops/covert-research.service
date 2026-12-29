@@ -1,0 +1,34 @@
+[Unit]
+Description=Covert Social isolated Firebase research worker
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=3600
+StartLimitBurst=4
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/covert/v2
+EnvironmentFile=/etc/covert/research.env
+LoadCredential=worker-password:/etc/covert/worker-password
+Environment=RESEARCH_PASSWORD_FILE=%d/worker-password
+ExecStart=/usr/bin/node /opt/covert/v2/intelligence/firestore-worker.js
+Restart=on-failure
+RestartSec=2min
+TimeoutStopSec=30
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+UMask=0077
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

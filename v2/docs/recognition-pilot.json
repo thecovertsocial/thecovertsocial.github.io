@@ -1,0 +1,166 @@
+[
+  {
+    "code": "080244009236",
+    "sha256": "851f3e87f664e06ddcc707c7b05d1da22e8190b08abea8026019e78d67d7aeae",
+    "brand": "Buffalo Trace",
+    "ids": [
+      "2048"
+    ]
+  },
+  {
+    "code": "080432108260",
+    "sha256": "7a70824c7aacf050a17b128db4c7022e6702341004b5d40ca11fd078f1f8c3e7",
+    "brand": "Olmeca",
+    "ids": [
+      "10881"
+    ]
+  },
+  {
+    "code": "080432400630",
+    "sha256": "3d4eda0458e7b9ff00ecab28428096aac394d7c2f141b4f797093407a6c9563b",
+    "brand": "The Glenlivet",
+    "ids": []
+  },
+  {
+    "code": "080432500170",
+    "sha256": "1094bf26da11863ef0657b05d767eedb6bf3c2fc7f2b0a732c0866449871297f",
+    "brand": "Jameson",
+    "ids": [
+      "5226"
+    ]
+  },
+  {
+    "code": "080686001409",
+    "sha256": "04962cad27e6ad9b502a294e7dd6d54c79d7f152907e4a0cd83079135d71ea30",
+    "brand": "Jim Beam",
+    "ids": [
+      "2298"
+    ]
+  },
+  {
+    "code": "080686012405",
+    "sha256": "75f34d2fdf2b8dd88b524a9dbcffd65398f9efd8dedc24e27eb7303aff1aacc2",
+    "brand": "Basil Hayden",
+    "ids": [
+      "2318"
+    ]
+  },
+  {
+    "code": "080686813019",
+    "sha256": "5bd08d6457502403a7c8a8e4c1fbe228ab03df0f2bf1dfc41ac221d29aa9f18e",
+    "brand": "Laphroaig",
+    "ids": []
+  },
+  {
+    "code": "082184038727",
+    "sha256": "1eaa1c7cf37125f7e47645f9dccae295e372d180f9c2505f06e562becffc7b27",
+    "brand": "Jack Daniel's",
+    "ids": []
+  },
+  {
+    "code": "082184090466",
+    "sha256": "b3e0fc0dc1aad9b9f91cee7b72bb64026549c293534e594ce4a2017c39c8d1b7",
+    "brand": "Jack Daniel's",
+    "ids": []
+  },
+  {
+    "code": "083664872466",
+    "sha256": "0d6d95d52f401a923680a2c3b719cf29b6d660bbec71c725485aa6a9c1ede204",
+    "brand": "Tullamore D.E.W.",
+    "ids": []
+  },
+  {
+    "code": "085246139431",
+    "sha256": "585061a329bcce8d33a69a62c6fc66fd74958ff91ec20ff5ce26f13b6a717594",
+    "brand": "Maker's Mark",
+    "ids": [
+      "2323"
+    ]
+  },
+  {
+    "code": "087000005525",
+    "sha256": "8b26eebac28ebf158a8d1abc26769d20bd35bd6161c361b97959fdb1a9702382",
+    "brand": "Bulleit",
+    "ids": [
+      "1960"
+    ]
+  },
+  {
+    "code": "087000007253",
+    "sha256": "a5bc282fcc6e28f444d0ce9e526b683d209b00d6a4581f6ca13d6dd4891e227c",
+    "brand": "Crown Royal",
+    "ids": []
+  },
+  {
+    "code": "088004021344",
+    "sha256": "57d7c14924a6dca6332d9475ee53490f9cb9472a8a69194b9663d0929ea79c2b",
+    "brand": "Eagle Rare",
+    "ids": [
+      "2049"
+    ]
+  },
+  {
+    "code": "088004025748",
+    "sha256": "557d6b4c1289deda111bd8b6cb58f53bb89b3b159f30dba21f396ebae02207d8",
+    "brand": "Weller",
+    "ids": []
+  },
+  {
+    "code": "088004139940",
+    "sha256": "000e6f8b46f51bda0306c4581d8a2b8d0c7cc4a49df5ea8dac42a6e0ac2554ba",
+    "brand": "Sazerac",
+    "ids": []
+  },
+  {
+    "code": "088076182714",
+    "sha256": "15f78e110802a991983a669f0e1db80e6adaa7989cb35e824f81e72334d1320d",
+    "brand": "Tanqueray",
+    "ids": [
+      "4937"
+    ]
+  },
+  {
+    "code": "088110011307",
+    "sha256": "97359fdfbd3bc3fd33a663613b0817e34d5e1f27365c0c6e27b7a9a5a763caca",
+    "brand": "Johnnie Walker",
+    "ids": []
+  },
+  {
+    "code": "096749021345",
+    "sha256": "7cc05e402db52fde059cf206bd49e58414cd13391e91d1ebefd30a65b6697f22",
+    "brand": "Evan Williams",
+    "ids": [
+      "2249"
+    ]
+  },
+  {
+    "code": "096749702756",
+    "sha256": "709d6cfdc5460d8884be80fce60d7c9cf50b21eb8329cef1fc4e64cd3bc14c03",
+    "brand": "Rittenhouse",
+    "ids": []
+  },
+  {
+    "code": "5010327000107",
+    "sha256": "56fa2b82f9e710a664561e152c3ebb8905fe2142df34725bf0a3665812c02753",
+    "brand": "Grant'S",
+    "ids": [
+      "9376"
+    ]
+  },
+  {
+    "code": "619947000013",
+    "sha256": "bbb0352925f4a32f2fb312da2609becad2960511434f003a99849a64181070a4",
+    "brand": "Tito'S",
+    "ids": [
+      "11710"
+    ]
+  },
+  {
+    "code": "721059897501",
+    "sha256": "278dd3ef761459b0c4189ce0c73bd028bef2c7985a9ec839570b103293a6db06",
+    "brand": "Wild Turkey",
+    "ids": [
+      "2399"
+    ]
+  }
+]
