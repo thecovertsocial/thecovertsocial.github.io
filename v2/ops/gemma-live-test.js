@@ -48,6 +48,13 @@ handler = liveLab({
       evidence: ["BUFFALO TRACE", "BOURBON"],
       ambiguous: mode === "uncertain" ? ["age"] : [],
     };
+    if (mode === "quickVision")
+      Object.assign(doc, {
+        category: "BOURBON",
+        brand: "NORTH GATE",
+        expression: "SINGLE BARREL",
+        evidence: ["NORTH GATE", "SINGLE BARREL", "BOURBON"],
+      });
     if (mode === "unlisted")
       Object.assign(doc, {
         brand: "CORAZÓN DE AGAVE",
@@ -138,6 +145,7 @@ try {
   const panel = page.locator("#live-label"),
     draft = page.locator("#editor [name=name]");
   for (const scenario of [
+    "quickVision",
     "quick",
     "ok",
     "unlisted",
@@ -175,11 +183,22 @@ try {
     if (mode !== "expired") {
       const send = panel.getByText("Send this crop to Cloudflare");
       await send.waitFor();
+      // These scenarios exercise agreement and offline fallback with a
+      // completed independent reading. The instant send has its own case.
+      if (mode !== "quickVision")
+        await panel.getByText("Check text read on this device").waitFor();
       assert.equal(calls, before);
       if (mode === "offline") await panel.getByText("Use offline only").click();
       else await send.click();
     }
-    if (mode === "quick") {
+    if (mode === "quickVision") {
+      await panel.getByText("I checked the label · save bottle").click();
+      await page
+        .locator("article")
+        .filter({ hasText: "NORTH GATE SINGLE BARREL" })
+        .first()
+        .waitFor();
+    } else if (mode === "quick") {
       const confirm = panel.getByText("Confirm and save bottle");
       await confirm.waitFor();
       assert.equal(await draft.inputValue(), "");

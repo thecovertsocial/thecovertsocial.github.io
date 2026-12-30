@@ -7,12 +7,9 @@ import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { extname } from "node:path";
-import { PNG } from "pngjs";
-import { gemmaBody } from "./cloudflare-vision.js";
-import {
-  labelInstruction,
-  labelStudyConfig,
-} from "../intelligence/label-study.js";
+
+import { visionRequest } from "./vision-request.js";
+import { labelStudyConfig } from "../intelligence/label-study.js";
 import assert from "node:assert/strict";
 
 assert(process.argv.length === 3, "Specify a new output directory");
@@ -66,13 +63,7 @@ for (const file of readdirSync("lab-dist").sort()) {
       : read("lab-dist/" + file);
   files["/" + file] = [type, gzipSync(data, { level: 9 }).toString("base64")];
 }
-const tpl = JSON.parse(
-  gemmaBody(
-    labelInstruction,
-    PNG.sync.write(new PNG({ width: 1, height: 1 })).toString("base64"),
-  ),
-);
-tpl.messages[0].content[1].image_url.url = "";
+const tpl = visionRequest([""]);
 // The study harness uses Node and Firebase. Share its pure reader and
 // validation functions without shipping those dependencies into the Worker.
 // Fail at build time if the boundary or required adapters have changed.
@@ -115,7 +106,7 @@ review = adapt(
   "function previewFields",
 );
 const src =
-  'import {accessCheck} from "./ops/gemma-access.js";const checkAccess=accessCheck();import {createRecognizer} from "./intelligence/recognition.js";import {readFacts} from "./label-facts.js"; const catalog=' +
+  'import {reviewVision} from "./ops/vision-review.js";import {accessCheck} from "./ops/gemma-access.js";const checkAccess=accessCheck();import {createRecognizer} from "./intelligence/recognition.js";import {readFacts} from "./label-facts.js"; const catalog=' +
   JSON.stringify(read("lab-dist/catalog.bin").toString("base64")) +
   ",template=" +
   JSON.stringify(tpl) +

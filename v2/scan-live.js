@@ -1,6 +1,11 @@
 // Private lab only. Review a new selection locally before any upload.
 
-import { mergeReadings, labelExtras } from "./view-evidence.js";
+import {
+  mergeReadings,
+  labelExtras,
+  conflictingDetails,
+} from "./view-evidence.js";
+import { labelPixels } from "./bottle-photos.js";
 import { validCode } from "./catalog.js";
 import { readBottle } from "./vision-reader.js";
 
@@ -43,7 +48,7 @@ export function livePanel(form) {
     form.addEventListener(event, (e) => {
       if (!panel.contains(e.target) && e.target.type !== "file") stop();
     });
-  let useOffline;
+  let useOffline, waitForDevice;
   // Per-editor only. Reuse completed readings as the next photo arrives.
   const scans = new Map();
   function read(photo) {
@@ -102,14 +107,18 @@ export function livePanel(form) {
         "Checked the barcode on this device. Review the label before saving.";
       form.querySelector("#label-help").scrollIntoView({ block: "center" });
     };
-    if (codes.size === 1) area.append(b);
-    else
+    if (codes.size === 1) {
+      area.append(b);
+      return code;
+    } else {
       area.append(
         el(
           "p",
           "Different barcodes detected. Check that all photos show the same bottle.",
         ),
       );
+      return "multiple";
+    }
   }
   const button = (name, handler) => {
     const b = el("button", name);
@@ -136,17 +145,22 @@ export function livePanel(form) {
       ),
     );
   }
-  async function inspect(crop, n, items, source) {
+  async function inspect(input, n, items, source) {
+    const images = Array.isArray(input) ? input : [input];
+    const [crop, ...additional] = images;
     if (!current(n)) return;
     area.replaceChildren();
     status.textContent =
       "Checking live access and reading on this device… Nothing sent.";
-    const img = new Image();
-    img.src = crop;
-    img.alt = "Selected label area";
-    img.style.cssText =
-      "display:block;max-width:100%;max-height:260px;margin:auto";
-    area.append(img);
+    const previews = el("div");
+    previews.className = "scanViews";
+    images.forEach((pixels, i) => {
+      const img = new Image();
+      img.src = pixels;
+      img.alt = items?.[i]?.role || "Selected label area";
+      previews.append(img);
+    });
+    area.append(previews);
     panel.scrollIntoView({ block: "start" });
     // Readiness sends no image or OCR. Overlap it with on-device recognition.
     const availability = fetch("./gemma-review", {
@@ -157,9 +171,19 @@ export function livePanel(form) {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     const reading = el("details");
-    checkCode(items?.map((x) => x.photo) || [source || crop], n).catch(
-      () => {},
-    );
+    let localCode = "";
+    checkCode(items?.map((x) => x.photo) || [source || crop], n)
+      .then((code) => {
+        localCode = code || "";
+        if (current(n) && localCode === "multiple") {
+          request?.abort();
+          review.replaceChildren();
+          status.textContent =
+            "Remove the unrelated view before trying again, or enter the bottle manually.";
+        }
+      })
+      .catch(() => {});
+    let available = "";
     const local = (async () => {
       if (!items) return read(source || crop);
       const lines = [];
@@ -167,6 +191,7 @@ export function livePanel(form) {
         if (!current(n)) return "";
         const words = await read(item.photo);
         lines.push(words);
+        available = mergeReadings(lines);
       }
       return mergeReadings(lines);
     })()
@@ -174,6 +199,7 @@ export function livePanel(form) {
       .catch(() => "")
       .then((text) => {
         if (current(n)) {
+          available = text;
           reading.append(
             el("summary", "Check text read on this device"),
             el("p", text || "No readable text on this device."),
@@ -182,6 +208,7 @@ export function livePanel(form) {
         }
         return text;
       });
+    waitForDevice = local;
     const session = await availability;
     const expires = session?.expires;
     const ready =
@@ -189,11 +216,12 @@ export function livePanel(form) {
       Number.isSafeInteger(expires) &&
       expires > Date.now();
     if (!current(n)) return;
+    if (localCode === "multiple") return;
     if (!ready) {
       status.textContent =
         "Cloudflare unavailable. Reading offline… Nothing sent.";
       const text = await local;
-      if (!current(n)) return;
+      if (!current(n) || localCode === "multiple") return;
       return fallback(
         text,
         expires && expires <= Date.now()
@@ -202,12 +230,12 @@ export function livePanel(form) {
       );
     }
     status.textContent =
-      "Gemma available. Send only a label you may share. Cloudflare receives the image shown. The private preview also receives its text.";
+      "Gemma available. Send only a label you may share. Cloudflare receives the image shown. The private server also receives any device text ready when you send.";
     if (items)
       status.textContent =
         "Review all " +
         items.length +
-        " photos. Cloudflare receives the combined image shown above. The private preview also receives the label text.";
+        " photos of this bottle. Cloudflare receives these separate views in one request. The private server also receives any device text ready when you send.";
     button(
       items
         ? "Send " + items.length + " views to Cloudflare"
@@ -215,8 +243,9 @@ export function livePanel(form) {
       async () => {
         if (!current(n)) return;
         review.replaceChildren();
-        status.textContent = "Finishing the device scan before sending…";
-        const text = await local;
+        // Do not wait for a cold OCR worker before starting the network call.
+        // Photo review is independent. Completed local readings can add fields.
+        let text = available;
         if (!current(n)) return;
         if (Date.now() >= expires)
           return fallback(text, "Live test expired. Nothing was sent.");
@@ -234,7 +263,12 @@ export function livePanel(form) {
               "Content-Type": "application/json",
               "X-Label-Consent": "cloudflare-once",
             },
-            body: JSON.stringify({ png: crop, text, consent: true }),
+            body: JSON.stringify({
+              png: crop,
+              additional,
+              text,
+              consent: true,
+            }),
             signal: controller.signal,
           });
           if (response.status === 429 && current(n))
@@ -248,9 +282,16 @@ export function livePanel(form) {
               "Live access needs checking. No retry was sent. Continue offline.",
             );
           if (!response.ok) throw Error();
-          const { details, reason, suggestion, transcription, proposed } =
-            await response.json();
-          if (!current(n)) return;
+          const {
+            details,
+            reason,
+            suggestion,
+            transcription,
+            proposed,
+            withheld = [],
+          } = await response.json();
+          if (!current(n) || localCode === "multiple") return;
+          text = available;
           const tentative =
             !details &&
             reason === "transcription" &&
@@ -307,11 +348,27 @@ export function livePanel(form) {
             distillery: "Distillery",
             country: "Country",
             region: "Region",
+            barcode: "Barcode",
           };
           const identified = tentative
             ? transcription
             : { ...details, ...proposed };
+          const conflicts = conflictingDetails(text, identified);
+          for (const k of conflicts) {
+            delete identified[k];
+            const label =
+              { edition: "batch", year: "release year", abv: "ABV" }[k] || k;
+            if (!withheld.includes(label)) withheld.push(label);
+          }
           const extras = labelExtras(text, identified);
+          if (localCode && !form.elements.barcode.value)
+            extras.barcode = localCode;
+          for (const key of withheld) {
+            const k =
+              { ABV: "abv", batch: "edition", "release year": "year" }[key] ||
+              key;
+            delete extras[k];
+          }
           const values = { ...identified, ...extras };
           const entries = Object.entries(labels).filter(([k]) => values[k]);
           const fields = el("div");
@@ -321,7 +378,7 @@ export function livePanel(form) {
             form.elements.namedItem("name").value ||
             form.elements.barcode.value;
           status.textContent = tentative
-            ? "Unverified reading. Check each value against the bottle. Nothing is saved yet."
+            ? "Read from the label · verify before saving. Edit any field or clear a doubtful value."
             : "Check the label, edit any value, then confirm.";
           for (const [k, title] of entries) {
             const field = form.elements.namedItem(k);
@@ -344,6 +401,10 @@ export function livePanel(form) {
             fields.append(label);
             inputs.set(k, input);
           }
+          if (withheld.length)
+            review.append(
+              el("p", "Left blank for you to check · " + withheld.join(", ")),
+            );
           review.append(fields);
           if (Object.keys(extras).length)
             review.append(
@@ -368,7 +429,20 @@ export function livePanel(form) {
               el("small", "Global Spirits Inventory · Pace, E. · CC BY 4.0"),
             );
           const confirmLabel = (save) => {
-            if (!current(n)) return;
+            if (!current(n) || localCode === "multiple") return;
+            // Preserve edits if a later reading differs from the open review.
+            const late = conflictingDetails(available, identified).filter(
+              (k) => inputs.get(k)?.value === String(identified[k]),
+            );
+            if (
+              late.length &&
+              !confirm(
+                "The device read " +
+                  late.map((k) => labels[k]).join(", ") +
+                  " differently. Keep the displayed values? Cancel to correct them.",
+              )
+            )
+              return;
             const updates = {};
             for (const [k, input] of inputs) {
               const field = form.elements.namedItem(k);
@@ -377,6 +451,7 @@ export function livePanel(form) {
               check.value = v;
               if (
                 (v && !check.value) ||
+                (k === "barcode" && v && !validCode(v)) ||
                 !check.checkValidity() ||
                 (["name", "brand"].includes(k) && !v) ||
                 v.length > 180
@@ -404,25 +479,30 @@ export function livePanel(form) {
             if (save) form.requestSubmit();
             else form.elements.namedItem("name").focus();
           };
-          if (!tentative && !existing) {
-            button("Confirm and save bottle", () => confirmLabel(true));
+          if (!existing) {
+            button(
+              tentative
+                ? "I checked the label · save bottle"
+                : "Confirm and save bottle",
+              () => confirmLabel(true),
+            ).classList.add("primary");
             if (form.querySelector("#batch"))
-              button("Save & scan next", () => confirmLabel("next"));
+              button(
+                tentative
+                  ? "I checked the label · save & scan next"
+                  : "Save & scan next",
+                () => confirmLabel("next"),
+              );
           }
           button(
             tentative ? "I verified these details" : "Confirm and fill draft",
             () => confirmLabel(false),
           );
-          if (tentative && !existing && form.querySelector("#batch")) {
-            button("I checked the label · save & scan next", () =>
-              confirmLabel("next"),
-            );
-          }
           button("Reject suggestion", () =>
             fallback(text, "Suggestion rejected."),
           );
         } catch {
-          if (current(n))
+          if (current(n) && localCode !== "multiple")
             fallback(text, "Live analysis failed. No automatic retry.");
         } finally {
           clearTimeout(timeout);
@@ -442,20 +522,21 @@ export function livePanel(form) {
     form.scanCrop = (crop, items, original) => {
       reset();
       panel.setAttribute("open", "");
-      useOffline = (text) => {
+      useOffline = async (text) => {
+        const originalGeneration = generation;
+        if (!text && waitForDevice) {
+          status.textContent = "Reading offline…";
+          text = await waitForDevice;
+          if (!current(originalGeneration)) return;
+        }
         stop();
         form.querySelector(".scan-note").textContent =
           "Offline review on this device. Choose a new photo to scan again.";
-        offline(text || undefined, crop);
+        offline(text || undefined, Array.isArray(crop) ? crop[0] : crop);
       };
       inspect(crop, generation, items, original);
     };
     if (combined) return form.scanCrop(combined.crop, combined.items);
-    const scale = Math.min(1, 650 / Math.max(canvas.width, canvas.height));
-    const small = el("canvas");
-    small.width = Math.max(1, Math.round(canvas.width * scale));
-    small.height = Math.max(1, Math.round(canvas.height * scale));
-    small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
-    form.scanCrop(small.toDataURL("image/png"), null, source);
+    form.scanCrop(labelPixels(canvas), null, source);
   };
 }

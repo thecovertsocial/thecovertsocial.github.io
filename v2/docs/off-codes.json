@@ -1,0 +1,348 @@
+{
+  "license": "ODbL 1.0",
+  "attribution": "Open Food Facts contributors",
+  "source": "https://huggingface.co/datasets/openfoodfacts/product-database",
+  "products": [
+    {
+      "barcode": "4062400115483",
+      "name": "Sierra Tequila Silver",
+      "brand": "Sierra",
+      "category": "Tequila",
+      "size": "700"
+    },
+    {
+      "barcode": "4062400543125",
+      "name": "Sierra Tequila Gold",
+      "brand": "Sierra",
+      "category": "Tequila",
+      "size": "700"
+    },
+    {
+      "barcode": "7501824500101",
+      "name": "Tres Mujeres Tequila reposado",
+      "brand": "Tres Mujeres",
+      "category": "Tequila",
+      "size": "250"
+    },
+    {
+      "barcode": "3041311026720",
+      "name": "Old Lady's London Dry Gin",
+      "brand": "Old Lady's",
+      "category": "Gin",
+      "size": "700"
+    },
+    {
+      "barcode": "4388840485116",
+      "name": "Freeman's London Dry Gin",
+      "brand": "Freeman's",
+      "category": "Gin",
+      "size": "700"
+    },
+    {
+      "barcode": "5000329003022",
+      "name": "beefeater london dry gin",
+      "brand": "beefeater",
+      "category": "Gin",
+      "size": "50"
+    },
+    {
+      "barcode": "5010677710114",
+      "name": "Bombay Sapphire East Vapour Infused London Dry Gin",
+      "brand": "Bombay Sapphire",
+      "category": "Gin",
+      "size": "1000"
+    },
+    {
+      "barcode": "5011166052753",
+      "name": "Whitley Neill Gin",
+      "brand": "Whitley Neill",
+      "category": "Gin",
+      "size": "700"
+    },
+    {
+      "barcode": "7630040400695",
+      "name": "Bosford Gin Rosé",
+      "brand": "Bosford",
+      "category": "Gin",
+      "size": "700"
+    },
+    {
+      "barcode": "5000387002210",
+      "name": "Bell's Scotch whisky",
+      "brand": "Bell's",
+      "category": "Whiskey",
+      "size": "750"
+    },
+    {
+      "barcode": "5000267023625",
+      "name": "Johnnie Walker Black Label 12 Years",
+      "brand": "Johnnie Walker",
+      "category": "Whiskey",
+      "size": "1000"
+    },
+    {
+      "barcode": "3760224900186",
+      "name": "Pyla Vodka excellium",
+      "brand": "Pyla",
+      "category": "Vodka"
+    },
+    {
+      "barcode": "5010677850407",
+      "name": "Grey Goose Vodka",
+      "brand": "Grey Goose",
+      "category": "Vodka",
+      "size": "50"
+    },
+    {
+      "barcode": "5010677856003",
+      "name": "Grey goose original",
+      "brand": "Grey Goose",
+      "category": "Vodka",
+      "size": "4500"
+    },
+    {
+      "barcode": "5010677859233",
+      "name": "Grey Goose Vodka",
+      "brand": "Grey Goose",
+      "category": "Vodka",
+      "size": "6000"
+    },
+    {
+      "barcode": "5410316999328",
+      "name": "Smirnoff Vodka",
+      "brand": "SMIRNOFF",
+      "category": "Vodka",
+      "size": "700"
+    },
+    {
+      "barcode": "5900191013917",
+      "name": "Wyborowa Vodka",
+      "brand": "Wyborowa",
+      "category": "Vodka",
+      "size": "500"
+    },
+    {
+      "barcode": "0724803000868",
+      "name": "Doorly's XO Barbados Rum",
+      "brand": "Doorly's",
+      "category": "Rum",
+      "size": "700"
+    },
+    {
+      "barcode": "3012991302046",
+      "name": "Dillon Rhum blanc agricole Martinique",
+      "brand": "Dillon",
+      "category": "Rum",
+      "size": "700"
+    },
+    {
+      "barcode": "3107460000513",
+      "name": "Clément Rhum vieux agricole",
+      "brand": "Clément",
+      "category": "Rum",
+      "size": "700"
+    },
+    {
+      "barcode": "3107460001404",
+      "name": "Clément Rhum agricole",
+      "brand": "Clément",
+      "category": "Rum",
+      "size": "1000"
+    },
+    {
+      "barcode": "3107460005747",
+      "name": "Clément Rhum vieux agricole Sélection Nicolas",
+      "brand": "Clément",
+      "category": "Rum",
+      "size": "700"
+    },
+    {
+      "barcode": "3107460006461",
+      "name": "Clément Rhum blanc canne bleue 2016",
+      "brand": "Clément",
+      "category": "Rum",
+      "size": "700"
+    },
+    {
+      "barcode": "3255537513043",
+      "name": "Saint James Rhum blanc agricole",
+      "brand": "Saint James",
+      "category": "Rum",
+      "size": "1000"
+    },
+    {
+      "barcode": "3267130003050",
+      "name": "Trois Rivières Rhum blanc agricole",
+      "brand": "Trois Rivières",
+      "category": "Rum",
+      "size": "1000"
+    },
+    {
+      "barcode": "0186767140026",
+      "name": "Emmets Classic Liqueur",
+      "brand": "Emmets",
+      "category": "Liqueur"
+    },
+    {
+      "barcode": "3048631207006",
+      "name": "Pagès Verveine du Velay",
+      "brand": "Pagès",
+      "category": "Liqueur",
+      "size": "700"
+    },
+    {
+      "barcode": "3104690021165",
+      "name": "Lejay Crème de cassis",
+      "brand": "Lejay",
+      "category": "Liqueur",
+      "size": "700"
+    },
+    {
+      "barcode": "0752508000029",
+      "name": "Mezcal Beneva añejo",
+      "brand": "Beneva",
+      "category": "Mezcal",
+      "size": "750"
+    },
+    {
+      "barcode": "3107872007025",
+      "name": "William Peel Double Maturation 70CL",
+      "brand": "William Peel",
+      "category": "Whiskey",
+      "size": "700"
+    },
+    {
+      "barcode": "3147699112847",
+      "name": "Label 5 Classic Black",
+      "brand": "Label 5",
+      "category": "Whiskey",
+      "size": "700"
+    },
+    {
+      "barcode": "3500870064661",
+      "name": "Whisky Grant's",
+      "brand": "Grant's",
+      "category": "Whiskey",
+      "size": "700"
+    },
+    {
+      "barcode": "4901903064075",
+      "name": "Whisky Blend Togouchi",
+      "brand": "Togouchi",
+      "category": "Whiskey",
+      "size": "700"
+    },
+    {
+      "barcode": "5000281003597",
+      "name": "Cragganmore Single highland malt",
+      "brand": "Cragganmore",
+      "category": "Whiskey",
+      "size": "1000"
+    },
+    {
+      "barcode": "0080480016210",
+      "name": "bacardi rum",
+      "brand": "Bacardi",
+      "category": "Rum",
+      "size": "50"
+    },
+    {
+      "barcode": "3460410529053",
+      "name": "Plantation 3 Stars",
+      "brand": "Plantation",
+      "category": "Rum",
+      "size": "700"
+    },
+    {
+      "barcode": "4003310014190",
+      "name": "Pott Rum 40",
+      "brand": "Pott",
+      "category": "Rum",
+      "size": "700"
+    },
+    {
+      "barcode": "5010677104005",
+      "name": "Bacardi Ron 8 Años",
+      "brand": "Bacardi",
+      "category": "Rum",
+      "size": "700"
+    },
+    {
+      "barcode": "8801100129347",
+      "name": "Muhak Good Day Green Grape Soju",
+      "brand": "Muhak",
+      "category": "Soju",
+      "size": "360"
+    },
+    {
+      "barcode": "8801048181346",
+      "name": "Jinro Chamisul",
+      "brand": "Jinro",
+      "category": "Soju",
+      "size": "350"
+    },
+    {
+      "barcode": "5010493000765",
+      "name": "Cutty Sark Blended Scotch whisky",
+      "brand": "Cutty Sark",
+      "category": "Scotch",
+      "size": "750"
+    },
+    {
+      "barcode": "5010196065085",
+      "name": "Whyte&Mackay Scotch Whisky",
+      "brand": "Whyte&Mackay",
+      "category": "Scotch",
+      "size": "350"
+    },
+    {
+      "barcode": "5000267117584",
+      "name": "Johnnie walker gold label reserve",
+      "brand": "Johnnie Walker",
+      "category": "Scotch",
+      "size": "1000"
+    },
+    {
+      "barcode": "3103821004008",
+      "name": "Château du Breuil Calvados Pays d'Auge",
+      "brand": "Château du Breuil",
+      "category": "Calvados",
+      "size": "700"
+    },
+    {
+      "barcode": "5060045585912",
+      "name": "Jim Beam Double Oak",
+      "brand": "Jim Beam",
+      "category": "Whiskey",
+      "size": "700"
+    },
+    {
+      "barcode": "5060045585271",
+      "name": "Jim Beam Apple",
+      "brand": "Jim Beam",
+      "category": "Whiskey",
+      "size": "700"
+    },
+    {
+      "barcode": "3041311025853",
+      "name": "Berger Pastis",
+      "brand": "Berger",
+      "category": "Pastis",
+      "size": "1000"
+    },
+    {
+      "barcode": "3047100097155",
+      "name": "Pastis 51",
+      "brand": "Pastis 51",
+      "category": "Pastis",
+      "size": "1500"
+    },
+    {
+      "barcode": "3147699107850",
+      "name": "Duval Pastis",
+      "brand": "Duval",
+      "category": "Pastis",
+      "size": "200"
+    }
+  ]
+}

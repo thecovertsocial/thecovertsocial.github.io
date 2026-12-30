@@ -1,4 +1,13 @@
-import { archive, readArchive, bytesOf, deviceLimit } from "./archive.js";
+import {
+  archive,
+  readArchive,
+  bytesOf,
+  deviceLimit,
+  media,
+  pack,
+  unpack,
+} from "./archive.js";
+import offCodes from "./docs/off-codes.json";
 import { shelfMatch } from "./shelf-search.js";
 import { mergeReadings } from "./view-evidence.js";
 import {
@@ -7,7 +16,7 @@ import {
   withViews,
   nextView,
   compress,
-  scanViews,
+  scanImages,
   workbook,
   unpackPhotos,
 } from "./bottle-photos.js";
@@ -479,6 +488,7 @@ function isNetwork(e) {
   );
 }
 async function save(rows) {
+  if (lab) rows = rows.map(pack);
   if (gift && rows.some((row) => !row.brand?.trim()))
     throw Error(
       "Add a brand for each bottle to keep your collection compatible.",
@@ -491,8 +501,8 @@ async function save(rows) {
   )
     throw Error(
       "Check record IDs, names, brands, quantities, amounts, photos and the " +
-        (lab ? "200" : "31") +
-        " MB limit.",
+        (lab ? "1.9 GB" : "31 MB") +
+        " limit.",
     );
   const pending = {
     ...state,
@@ -616,12 +626,13 @@ const nav = [
   ["Settings", Settings],
 ];
 function render() {
+  coverObserver?.disconnect();
   const a = active(),
     mine = state.me === state.owner;
   const navHTML = guest
     ? ""
     : `<nav>${nav.map(([p, i]) => btn(p, p === "Add bottle" ? "Scan & add" : p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
-  app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (lab ? (state.device ? "2.1 preview 11 · on this device only" : "2.1 preview 11 · temporary · reload to reset") : (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only") + "</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : lab ? btn("refresh", "Refresh collection", RefreshCw, "", true) : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
+  app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (lab ? (state.device ? "2.1 preview 12 · on this device only" : "2.1 preview 12 · temporary · reload to reset") : (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only") + "</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : lab ? btn("refresh", "Refresh collection", RefreshCw, "", true) : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
  ${review || state.pending || offline ? `<div role="status" class="syncState">${offline ? "Offline · " : ""}${review ? "Changes need review" : state.pending ? "Edits saved locally · awaiting sync" : trusted() ? "Editing on this device" : "Read only"} ${btn("refresh", review ? "Review" : "Sync now", RefreshCw)}</div>` : ""}
  ${!guest && !mine ? `<p>Managing ${esc(state.owner)}</p>` : ""}
  ${gift && !guest && !offline && legacyNotice ? (legacyNotice === "unknown" ? '<p role="alert">Unable to check Version 1.3 storage. Keep this device’s data and try again.</p>' : legacyNote("legacy")) : ""}
@@ -707,6 +718,34 @@ function render() {
   }
 }
 let filtered = [];
+let coverObserver;
+function observeCovers() {
+  coverObserver?.disconnect();
+  const images = document.querySelectorAll("#results [data-cover]");
+  if (!images.length) return;
+  const bind = async (img) => {
+    const row = state.rows[Number(img.dataset.cover)];
+    try {
+      const full = await unpack(row);
+      if (img.isConnected) img.src = full.photo;
+    } catch {
+      if (img.isConnected) img.alt = "Photo unavailable";
+    }
+  };
+  if (!globalThis.IntersectionObserver) return images.forEach(bind);
+  coverObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          coverObserver.unobserve(entry.target);
+          bind(entry.target);
+        }
+      }
+    },
+    { rootMargin: "250px" },
+  );
+  images.forEach((img) => coverObserver.observe(img));
+}
 function results(limit = 36) {
   const matchQuery = shelfMatch(query);
   const rows = state.rows
@@ -744,12 +783,13 @@ function results(limit = 36) {
           .slice(0, limit)
           .map(
             (x) =>
-              `<article><button data-act="view:${x.i}">${art(x)}<span class="info"><small>${esc(x.category || x.brand || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`,
+              `<article><button data-act="view:${x.i}">${lab && x[media] ? `<img data-cover="${x.i}" alt="">` : art(x)}<span class="info"><small>${esc(x.category || x.brand || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`,
           )
           .join(
             "",
           )}</div>${rows.length > limit ? btn("moreRows:" + limit, "Show more · " + (rows.length - limit) + " remaining", null, "moreRows") : ""}`
       : `<div class="empty">${icon(Wine)}<h2>${state.rows.length ? "No matches" : "Your shelf awaits"}</h2><p>${state.rows.length ? "Try another search or filter." : guest ? "No bottles on display." : "Start with a label, a barcode or a name."}</p>${guest ? "" : btn(state.rows.length ? "clear" : "Add bottle", state.rows.length ? "Clear filters" : "Add your first bottle", Plus, "primary")}</div>`);
+  if (lab) observeCovers();
 }
 function insights(a) {
   const priced = (x, k) => x[k] != null && x[k] !== "";
@@ -954,7 +994,7 @@ function edit(x) {
     const items = views(snapshot);
     const panel = await scanPanel;
     if (!items.length || !form.isConnected || ticket !== capture) return;
-    const crop = panel ? await scanViews(items) : null;
+    const crop = panel ? await scanImages(items) : null;
     if (ticket !== capture || !form.isConnected || snapshot !== draft) return;
     form.dispatchEvent(new Event("gift:photo"));
     $("#matches").replaceChildren();
@@ -1360,6 +1400,14 @@ function suggest(q, external) {
       ...references.filter((row) => !row.shelf),
       ...state.rows,
       ...reference,
+      ...(lab && validCode(q)
+        ? offCodes.products
+            .filter((x) => sameCode(q, x.barcode))
+            .map((x) => ({
+              ...x,
+              source: "Open Food Facts · ODbL · community listing · verify",
+            }))
+        : []),
       ...references.filter((row) => row.shelf),
     ],
     q,
@@ -1538,8 +1586,10 @@ const detail = (x) =>
     .join(
       "",
     )}</dl>${guest && x.photo && x.photoCredit ? `<p class="credit">${esc(x.photoCredit)}</p>` : ""}${history(x)}</div>`;
-function view(i) {
-  const x = state.rows[i];
+async function view(i) {
+  const row = state.rows[i];
+  const x = lab ? await unpack(row) : row;
+  if (state.rows[i] !== row) return;
   show(
     x.name,
     `${guest ? "" : `<div class="actions">${btn("edit:" + i, "Edit", null, "primary")}${btn("increase:" + i, inStock(x) ? "+1" : x.status === "Wishlist" ? "Acquire" : "Restock")}${inStock(x) ? btn("decrease:" + i, "−1") : ""}${btn("toggle:" + i, comp.includes(x.id) ? "Unpin" : "Compare")}</div>`}${canResearch() ? ci.link(i) : ""}${detail(x)}${gift && !guest ? '<section id="market"></section>' : ""}${guest ? "" : btn("delete:" + i, "Delete bottle", X, "danger")}`,
@@ -1576,7 +1626,19 @@ function settings() {
   const start = `<h1>Settings</h1><label class="search settingsSearch">${icon(Search)}<input type="search" id="settings-search" aria-label="Find a setting" placeholder="Find a setting"></label><div class="panels"><section><h2>Display</h2>${segments("mode", "Appearance", themes, prefs.mode || "System")}<button type="button" class="valueSwitch" role="switch" aria-label="Hide card values" aria-checked="${!!prefs.hideValue}" data-act="values">Hide card values <span>${prefs.hideValue ? "On" : "Off"}</span></button></section>`;
 
   if (lab)
-    return `${start}<section><h2>Scan & privacy</h2><p>Camera and Photo library read labels on your device. Live Gemma sends a reviewed crop only with your permission. Sample scans replay previous results.</p></section><section><h2>Device collection</h2><p>${state.device ? "Saved in this browser on this device. Clearing site data or browser eviction can erase it. Keep a private JSON backup." : "Test bottles stay in this tab. Reloading clears the collection unless you keep a copy on this device."}</p><p>${(bytesOf(state.rows) / 1000000).toFixed(1)} of 200 MB · No cloud sync</p>${state.device ? btn("forgetLab", "Remove device copy") : btn("keepLab", "Keep on this device", null, "primary")}</section><section><h2>Private backup</h2><p>JSON preserves photos and history. Excel includes a photo sheet. Use JSON above 31 MB. Restore only your own backups.</p><div class="actions">${btn("backup", "Backup JSON")}${btn("excel", "Export Excel")}<label class="file">Restore<input type="file" id="restore" accept=".xlsx,.json"></label></div></section><section><h2>Price references</h2><p>Sample Reserve uses fictional prices. Other bottles may have dated retail references. Check the source, date and size before using an estimate.</p></section></div>`;
+    navigator.storage
+      ?.estimate?.()
+      .then(({ quota, usage }) => {
+        const line = $("#diskBudget");
+        if (line && Number.isFinite(quota - usage))
+          line.textContent =
+            "Browser estimate · " +
+            (Math.max(0, quota - usage) / 1e9).toFixed(1) +
+            " GB free. Keep a private backup.";
+      })
+      .catch(() => {});
+  if (lab)
+    return `${start}<section><h2>Scan & privacy</h2><p>Camera and Photo library read labels on your device. Live Gemma sends the displayed views only with your permission. The private server can also receive the device text. Sample scans replay previous results. Barcode suggestions may use community listings from <a href="https://world.openfoodfacts.org/data" rel="noreferrer" target="_blank">Open Food Facts contributors · ODbL</a>. Check the size and expression.</p></section><section><h2>Device collection</h2><p>${state.device ? "Saved in this browser on this device. Clearing site data or browser eviction can erase it. Keep a private JSON backup." : "Test bottles stay in this tab. Reloading clears the collection unless you keep a copy on this device."}</p><p>${(bytesOf(state.rows) / 1000000).toFixed(1)} of 1,900 MB app limit · No cloud sync</p><p id="diskBudget">Available space depends on this browser.</p>${state.device ? btn("forgetLab", "Remove device copy") : btn("keepLab", "Keep on this device", null, "primary")}</section><section><h2>Private backup</h2><p>JSON preserves photos and history. Excel includes a photo sheet. Use JSON above 31 MB. Restore replaces this collection. Add new bottles imports only missing IDs from another device. Keep backup files private.</p><div class="actions">${btn("backup", "Backup JSON")}${btn("excel", "Export Excel")}<label class="file">Restore<input type="file" id="restore" accept=".xlsx,.json"></label><label class="file">Add new bottles<input type="file" id="mergeLab" accept=".json"></label></div></section><section><h2>Price references</h2><p>Sample Reserve uses fictional prices. Other bottles may have dated retail references. Check the source, date and size before using an estimate.</p></section></div>`;
   return `${start}<section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}</section>
  ${gift ? '<section class="install"><h2>Keep Covert Social close</h2><p>On iPhone, open this site in Safari, tap Share, then Add to Home Screen. Choose Open as Web App if offered.</p><p>Enable offline access below only on a private device. Keep a backup before clearing browser data.</p></section>' : ""}
  <section><h2>Local catalog</h2>${gift ? "<p>Name and photo matching checks 12,473 spirits on this device. Confirm the label, size and release. Prices are dated references.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${gift && mine ? `<h3>Automatic checks</h3><p>While this tab is active, check up to 16 exact bottle barcodes with Open Prices and Open Food Facts for recent retail observations and missing photos. Results appear for review and expire after 15 minutes. Nothing is saved automatically.</p>${btn("checkCatalogTab", research.active(state.me) ? "Stop background checks" : "Enable checks in this tab")}` : ""}${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
@@ -1766,9 +1828,9 @@ function backup(records = state.rows, prefix = "covert-") {
   a.download = prefix + new Date().toISOString().slice(0, 10) + ".json";
   a.href = URL.createObjectURL(archive(records));
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-async function restore(file) {
+async function restore(file, merge = false) {
   if (!file) return;
   if (file.size > 31000000 && (!lab || !/\.json$/i.test(file.name)))
     throw Error(
@@ -1813,8 +1875,28 @@ async function restore(file) {
     }
     photos.finish();
     if (!rows.length) throw Error("Use an exported Excel template.");
-  } else rows = await readArchive(file);
+  } else rows = await readArchive(file, lab);
   if (!Array.isArray(rows)) throw Error("Expected a JSON collection array.");
+  if (merge) {
+    if (excel || !validInventory(rows))
+      throw Error("Select a valid JSON backup.");
+    const ids = new Map(state.rows.map((r) => [r.id, r]));
+    const added = rows.filter((r) => !ids.has(r.id));
+    const overlaps = rows.length - added.length;
+    if (!added.length)
+      return toast("No new bottle IDs. Existing records kept.");
+    if (
+      confirm(
+        "Add " +
+          added.length +
+          " new bottles? " +
+          overlaps +
+          " existing IDs will stay unchanged. This does not transfer edits or deletions.",
+      )
+    )
+      await save([...state.rows, ...added]);
+    return;
+  }
   if (
     confirm(
       (excel ? "Append " : "Replace this entire collection with ") +
@@ -1989,7 +2071,7 @@ async function act(key) {
   if (a === "Add bottle" || a === "edit" || a === "scan") {
     if (offline && !trusted())
       throw Error("Reconnect to edit this collection.");
-    edit(a === "edit" ? x : null);
+    edit(a === "edit" ? await unpack(x) : null);
     if (a === "scan") await scan();
     return;
   }
@@ -2009,7 +2091,9 @@ async function act(key) {
     return preview();
   }
   if (a === "viewPhoto") {
-    const list = views(state.rows[Number($("#gallery").dataset.row)]);
+    const gallery = $("#gallery");
+    const list = views(await unpack(state.rows[Number(gallery.dataset.row)]));
+    if (!gallery.isConnected) return;
     const item = list[i];
     $("#gallery img.fullPhoto").src = item.photo;
     $("#gallery img.fullPhoto").alt = item.role;
@@ -2238,7 +2322,9 @@ async function act(key) {
     return toast("Compare your last two pins in Insights.");
   }
   if (a === "compare") {
-    const selected = state.rows.filter((r) => comp.includes(r.id));
+    const selected = await Promise.all(
+      state.rows.filter((r) => comp.includes(r.id)).map(unpack),
+    );
     if (selected.length !== 2)
       return toast("Select Compare on two bottles first.");
     return show(
@@ -2287,7 +2373,12 @@ async function act(key) {
     throw Error("Use Backup JSON for collections larger than 31 MB.");
   if (a === "excel")
     return (await import("write-excel-file/browser"))
-      .default(workbook(state.rows, labels))
+      .default(
+        workbook(
+          lab ? await Promise.all(state.rows.map(unpack)) : state.rows,
+          labels,
+        ),
+      )
       .toFile("Covert Social.xlsx");
   if (gift && a === "guestLink") return showLink("guest", id);
   if (a === "invite") return link("invite");
@@ -2391,8 +2482,10 @@ document.onchange = (e) => {
       render();
       toast("Catalog imported");
     });
-  if (t.id === "restore" && !review)
-    task(() => restore(t.files[0])).finally(() => (t.value = ""));
+  if ((t.id === "restore" || (lab && t.id === "mergeLab")) && !review)
+    task(() => restore(t.files[0], t.id === "mergeLab")).finally(
+      () => (t.value = ""),
+    );
 };
 window.onhashchange = () => location.reload();
 function checkUpdates() {

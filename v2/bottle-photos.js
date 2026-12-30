@@ -53,43 +53,6 @@ export function compress(canvas, remaining = 245000) {
     "Photo too large to keep legible. Try a closer label photo or remove another view.",
   );
 }
-export async function scanViews(items) {
-  // One bounded, user-visible image per consent. OCR each original separately.
-  const images = await Promise.all(
-    items.map(async ({ photo }) => {
-      const img = new Image();
-      img.src = photo;
-      await img.decode();
-      return img;
-    }),
-  );
-  const out = document.createElement("canvas");
-  // Prefer columns for portrait labels, rows for landscape close-ups.
-  const columns =
-    images.reduce((n, i) => n + i.width / i.height, 0) < images.length;
-  const across = columns ? items.length : 1,
-    down = columns ? 1 : items.length;
-  out.width = out.height = 650;
-  const ctx = out.getContext("2d");
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, 650, 650);
-  const w = 650 / across,
-    h = 650 / down;
-  images.forEach((img, i) => {
-    const scale = Math.min((w - 2) / img.width, (h - 2) / img.height);
-    const a = img.width * scale,
-      b = img.height * scale;
-    ctx.drawImage(
-      img,
-      (columns ? i * w : 0) + (w - a) / 2,
-      (columns ? 0 : i * h) + (h - b) / 2,
-      a,
-      b,
-    );
-  });
-  return out.toDataURL("image/png");
-}
-
 // Split encoded photos below Excel's 32,767-character cell limit. Join by
 // key rather than row position so sorting the collection sheet is safe.
 export function workbook(rows, labels) {
@@ -170,4 +133,36 @@ export function unpackPhotos(sheets) {
       if (used.size !== all.size) fail();
     },
   };
+}
+
+// One bounded canvas per view. Preserve portrait text and remove metadata.
+// The consent preview and provider use these same encodings.
+export function labelPixels(canvas) {
+  for (const bound of [850, 720, 620]) {
+    const scale = Math.min(1, bound / Math.max(canvas.width, canvas.height));
+    const out = document.createElement("canvas");
+    out.width = Math.max(1, Math.round(canvas.width * scale));
+    out.height = Math.max(1, Math.round(canvas.height * scale));
+    const ctx = out.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(canvas, 0, 0, out.width, out.height);
+    const pixels = out.toDataURL("image/png");
+    if (pixels.startsWith("data:image/png;base64,") && pixels.length <= 2000022)
+      return pixels;
+  }
+  throw Error("Select a closer view of the label.");
+}
+export async function scanImages(items) {
+  const images = [];
+  for (const { photo } of items) {
+    const img = new Image();
+    img.src = photo;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    c.getContext("2d").drawImage(img, 0, 0);
+    images.push(labelPixels(c));
+  }
+  return images;
 }

@@ -28,7 +28,7 @@ const fields = labelStudyConfig.responseSchema
   .toJSON()
   .required.filter((key) => !["evidence", "ambiguous"].includes(key));
 
-function cropURL(png) {
+export function cropURL(png) {
   const bytes = Buffer.from(png, "base64");
   if (
     bytes.subarray(0, 16).toString("hex") !==

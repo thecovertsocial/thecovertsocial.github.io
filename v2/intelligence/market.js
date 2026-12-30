@@ -264,7 +264,10 @@ export function ownPurchases(row, rows, today) {
       amount: Number(item.price),
       date: item.date,
       source: "Your collection",
-      note: "Recorded purchase per bottle",
+      note:
+        "Per bottle · $" +
+        ((Number(item.price) * 100) / Number(item.size)).toFixed(2) +
+        " per 100 mL",
     });
   }
   return cards.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);

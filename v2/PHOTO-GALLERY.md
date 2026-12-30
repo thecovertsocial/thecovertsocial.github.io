@@ -6,13 +6,13 @@ Tap a thumbnail to rotate it, remove it or make it the cover. Use Photo
 label to swap the front, back and close-up tags without reselecting images.
 Reopen a bottle and choose Edit to change the gallery.
 
-In the private lab, one Send action shares the displayed image with
-Cloudflare. Multiple views form one 650 px square image, which can make
-small print less legible. Local OCR reads the individual stored views and
-the private server receives that text with the image. Use Focus on part
-of the label for a detailed reading. Offline and manual entry still work.
-Check the values marked verify against the bottle. A proposed category
-is not independent confirmation of identity. Existing values take priority.
+In preview 12, Send shares the visible views as up to three separate
+images in one Cloudflare request. Each has an 850 pixel maximum edge and
+may be smaller to fit the upload limit. Local OCR runs alongside this.
+Only device text already available at submission goes to the private
+server. No OCR text goes to Workers AI. Use Focus on part of the label
+for a single crop. Offline and manual entry still work. Check suggested
+fields against the label before saving. Existing values take priority.
 For an older Elmer T. Lee entry marked Whiskey, use the Bourbon correction
 in Edit and save. No migration rewrites existing records.
 
@@ -31,7 +31,10 @@ open. Browser eviction or clearing site data can erase the local copy.
 Keep a separate private backup. A stale tab must back up and reload before
 editing if another tab has saved changes. There is no cloud sync in this lab.
 
-JSON preserves IDs and history and replaces the collection on restore.
+JSON preserves IDs and history. Restore replaces the entire collection.
+Add new bottles transfers only missing IDs. It skips existing IDs, including
+their edits, and never applies deletions. If an old backup contains a deleted
+ID, that record can be added back. Review the count before confirming.
 Excel appends new records. Keep both sheets and the photo key and part
 columns intact. Use JSON above 31 MB in the lab. Large JSON imports use
 the one-record-per-line array layout exported by this version.
@@ -41,27 +44,8 @@ with a limit of 245,000 encoded characters per photo. The encoder steps
 down to 900 pixels for dense images and rejects oversize captures.
 Stored copies are optimized, not original files. Retain originals separately.
 A record must fit 850,000 bytes. The synced client still caps a collection at
-31 MB. The private device preview caps data at 200 MB, about 270
-three-photo bottles at maximum image size before notes and history.
-This is an app limit. Available browser storage, RAM and backup capacity
-can be smaller. The lab writes only changed records in a transaction,
-but loads the collection into memory. Firebase sync allows up to 400
-changes and 8 MB per batch.
-Large restores may exceed one batch. No automatic photo deletion.
-
-[Firestore free quotas](https://firebase.google.com/docs/firestore/quotas)
-include 1 GiB stored, 50,000 reads and 20,000 writes per day and 10 GiB
-outbound per month for the free database. The document limit is 1 MiB.
-These are published limits, not measured remaining capacity.
-[Cloud Storage for Firebase](https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024)
-requires Blaze. No bucket, plan change or live rules deployment is included.
-
-## Checks
-
-Run node ops/gallery-test.js against the lab build on port 3002 for a
-generated three-view label and simulated provider. Run node sync-test.js
-against the local development server for offline and cross-browser sync.
-Run node ops/device-test.js for opt-in storage, gallery selection, large
-backups and conflicting writes. See [preview 11 tests](PREVIEW-11.md)
-for real photo results, platform coverage and limitations. Run the staging
-rules suite on the demo emulator before considering a Firebase rollout.
+31 MB. The device preview has application ceilings of 1,900 MB and
+20,000 records. Browser quotas and memory can be much lower. Settings
+shows available space where the browser reports it. The [preview 12
+test](PREVIEW-12.md) round-tripped 345 MB on desktop Chromium.
+No mobile limit has been established.

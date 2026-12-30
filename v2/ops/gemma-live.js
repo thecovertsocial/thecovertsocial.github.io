@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { verifyCatalog } from "../intelligence/research.js";
 import { createRecognizer } from "../intelligence/recognition.js";
-import { labelInstruction } from "../intelligence/label-study.js";
-import { gemmaBody } from "./cloudflare-vision.js";
+import { visionRequest } from "./vision-request.js";
+import { reviewVision } from "./vision-review.js";
+import { cropURL, readReply } from "./cloudflare-vision.js";
 import { gemmaModel } from "./cloudflare-preflight.js";
-import { previewReview } from "./gemma-preview.js";
+import { previewFields } from "./gemma-preview.js";
 
 export function liveLab({
   origin,
@@ -75,12 +76,15 @@ export function liveLab({
       let size = 0;
       const chunks = [];
       for await (const chunk of req) {
-        if ((size += chunk.length) > 2_010_000) return send(413);
+        if ((size += chunk.length) > 6_010_000) return send(413);
         chunks.push(chunk);
       }
-      const { png, text, consent } = JSON.parse(
-        Buffer.concat(chunks).toString("utf8"),
-      );
+      const {
+        png,
+        additional = [],
+        text,
+        consent,
+      } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       if (
         consent !== true ||
         typeof png !== "string" ||
@@ -89,7 +93,17 @@ export function liveLab({
         text.length > 600
       )
         return send(400);
-      const body = gemmaBody(labelInstruction, png.slice(22));
+      if (!Array.isArray(additional) || additional.length > 2) return send(400);
+      const images = [png, ...additional].map((s) => {
+        if (
+          typeof s !== "string" ||
+          !s.startsWith("data:image/png;base64,") ||
+          s.length > 2000022
+        )
+          throw Error();
+        return cropURL(s.slice(22));
+      });
+      const body = JSON.stringify(visionRequest(images));
       if (!ready() || abort.signal.aborted) return send(503);
       next = now() + 3000;
       const response = await request(
@@ -111,7 +125,13 @@ export function liveLab({
         },
       );
       if (response.status === 429) return send(429);
-      const result = await previewReview(response, text, recognize);
+      const doc = JSON.parse(
+        await readReply(response, () => {}, undefined, true),
+      );
+      const result =
+        doc && "category" in doc
+          ? reviewVision(doc, text, recognize)
+          : previewFields(doc, text, recognize);
       if (result.reason === "provider") return send(502);
       return send(200, {
         details: result.details || null,
@@ -119,6 +139,7 @@ export function liveLab({
         suggestion: result.suggestion,
         transcription: result.transcription,
         proposed: result.proposed,
+        withheld: result.withheld,
       });
     } catch {
       return send(503);

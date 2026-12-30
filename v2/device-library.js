@@ -1,4 +1,5 @@
 // One record per bottle. Check the version and write changed rows atomically.
+import { media, pack } from "./archive.js";
 import { validInventory } from "./validation.js";
 const conflict =
   "Another tab changed the collection. Back up this tab and reload before editing.";
@@ -56,7 +57,18 @@ export async function readLibrary(known) {
   );
   if (!record) return null;
   if (!record.records) return { rev: record.rev };
-  const map = new Map(record.records.result.map((row) => [row.id, row]));
+  // Read v11 inline rows without rewriting them. Only a subsequent edit
+  // moves their photos to the Blob representation.
+  const map = new Map(
+    record.records.result.map((row) => {
+      if (row.media instanceof Blob && row.data && row.id === row.data.id) {
+        if (!row.media.size || row.data.photo)
+          throw Error("Incomplete photo storage.");
+        return [row.id, { ...row.data, [media]: row.media }];
+      }
+      return [row.id, pack(row)];
+    }),
+  );
   const rows = record.ids.map((id) => map.get(id));
   if (map.size !== rows.length || !validInventory(rows))
     throw Error("Stored collection is incomplete. No data was changed.");
@@ -69,7 +81,10 @@ export async function writeLibrary(rows, base, rev) {
   return run(true, (items, meta, data) => {
     if (data?.rev !== rev) throw Error(conflict);
     for (const row of rows) {
-      if (prior.get(row.id) !== row) items.put(row);
+      if (prior.get(row.id) !== row) {
+        const { [media]: file, ...data } = pack(row);
+        items.put(file ? { id: row.id, data, media: file } : row);
+      }
       prior.delete(row.id);
     }
     for (const id of prior.keys()) items.delete(id);

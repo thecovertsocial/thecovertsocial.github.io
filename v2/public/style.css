@@ -2113,3 +2113,23 @@ dialog.picker {
 #editor .reviewFields input {min-height:46px}
 #editor .live-crop > button {width:100%;margin-top:8px;min-height:44px}
 @media(max-width:360px){#editor .reviewFields{grid-template-columns:minmax(0,1fr)}}
+
+#editor .scanViews {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  margin-block: 4px 12px;
+}
+#editor .scanViews img {
+  min-width:0;
+  max-height: min(26svh, 245px);
+  min-height: 68px;
+  max-width: 100%;
+  object-fit:contain;
+  border-radius:10px;
+}
+#editor .reviewFields label:nth-child(2) {grid-column:1/-1}
+#editor .live-review {gap:10px}
+#editor .live-review button {min-height:48px; line-height:1.25}
+#editor .live-review button:has(+ button:last-child) {font-weight:600}

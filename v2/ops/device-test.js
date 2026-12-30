@@ -198,10 +198,60 @@ try {
   await p.reload();
   await act("Settings");
   assert.equal(+(await download())[0].qty, 2);
+  const extra = { ...rows[0], id: "second" };
+  await p.locator("#mergeLab").setInputFiles({
+    name: "another-device.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify([
+        { ...sample, id: "first", qty: 9, status: "Unopened" },
+        extra,
+      ]),
+    ),
+  });
+  await p.waitForFunction(() => !document.querySelector('[aria-busy="true"]'));
+  await p.reload();
+  await act("Settings");
+  const merged = await download();
+  assert.equal(merged.length, 2);
+  assert.equal(+merged[0].qty, 2);
+  assert.deepEqual(merged[1], extra);
+  // Replace only the second row with the v11 inline format in this
+  // isolated test profile. The new reader must not lose its gallery.
+  await p.evaluate(
+    (old) =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open("covert-lab-device-1", 1);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("items", "readwrite");
+          tx.objectStore("items").put(old);
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+        open.onerror = () => reject(open.error);
+      }),
+    extra,
+  );
+  await p.reload();
+  await act("Settings");
+  assert.deepEqual(await download(), merged);
   await act("forgetLab");
   await p.waitForSelector('[data-act="keepLab"]');
   await p.reload();
   await p.getByText("Sample Reserve", { exact: true }).first().waitFor();
+  await act("Add bottle");
+  await p.fill("#editor [name=barcode]", "4062400115483");
+  await p
+    .locator("#matches button")
+    .filter({ hasText: "Sierra Tequila Silver" })
+    .first()
+    .click();
+  assert.equal(await p.inputValue("#editor [name=size]"), "700");
+  await act("close");
   await act("Add bottle");
   const bytes = await bwipjs.toBuffer({
     bcid: "upca",
@@ -228,10 +278,25 @@ try {
       .then((s) => s.includes("Front")),
     true,
   );
+  await act("close");
+  await act("Add bottle");
+  const otherCode = await bwipjs.toBuffer({
+    bcid: "ean13",
+    text: "4062400115483",
+    scale: 4,
+    height: 25,
+    padding: 10,
+    backgroundcolor: "ffffff",
+  });
+  await p.locator("#photo").setInputFiles([f, { ...f, buffer: otherCode }]);
+  await p.getByText(/Different barcodes detected/).waitFor();
+  await p.getByText(/Remove the unrelated view/).waitFor();
+  assert.equal(await p.locator("#live-label button").count(), 0);
+  assert.equal(await p.inputValue("#editor [name=name]"), "");
   assert.equal(post, 0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS 52 records, device opt-in, reload, offline save, stale tab, removal, photo picker and local barcode",
+    "PASS additive transfer, v11 photos, community barcode, 52 records, device opt-in, reload, offline save, stale tab, removal, photo picker and local barcode",
   );
 } finally {
   await browser.close();

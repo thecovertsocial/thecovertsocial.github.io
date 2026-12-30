@@ -55,9 +55,13 @@ try {
     const body = req.postDataJSON();
     assert(body.consent && body.png.startsWith("data:image/png;base64,"));
     if (mode === "tentative") {
-      assert.match(body.text, /ELMER/i);
-      assert.match(body.text, /750/);
-      assert.match(body.text, /90/);
+      // A cold device scan must not delay vision. Each view is sent once.
+      assert.equal(body.additional.length, 2);
+      assert.equal(new Set([body.png, ...body.additional]).size, 3);
+      assert(
+        body.additional.every((s) => s.startsWith("data:image/png;base64,")),
+      );
+      assert.equal(typeof body.text, "string");
     }
     return r.fulfill({
       json:
@@ -94,13 +98,11 @@ try {
       },
       [text, i],
     );
-    await p
-      .locator(i === 1 ? "#camera" : "#photo")
-      .setInputFiles({
-        name: "fixture.png",
-        mimeType: "image/png",
-        buffer: Buffer.from(bytes, "base64"),
-      });
+    await p.locator(i === 1 ? "#camera" : "#photo").setInputFiles({
+      name: "fixture.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(bytes, "base64"),
+    });
     await p.locator("#preview img").nth(i).waitFor();
   };
   await act("Add bottle");

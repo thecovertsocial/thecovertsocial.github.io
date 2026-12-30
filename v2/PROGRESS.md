@@ -1,6 +1,12 @@
 # Covert Social development handoff
 
-## 2.1 · Private preview 11
+## 2.1 · Private preview 12
+
+[Evidence, costs and reproduction](PREVIEW-12.md) · [Device storage](PHOTO-GALLERY.md)
+
+Started clean on the verified GitHub development branch at fe97a74. Keep the direct multi-image Gemma path and treat uncatalogued details as suggestions. Do not tune on the [31-code panel](docs/panel-12.jsonl). The incorrect mezcal qualifier and the incorrect offline maple-cream match are documented separately. Before release, check the real iPhone and hosted asset path, assess label fields against independently annotated photos and test automatic multi-device photo sync outside production. The private preview uses opt-in device storage and manual transfer. No production migration.
+
+## Earlier 2.1 · Private preview 11
 
 [Build, benchmark and limitations](PREVIEW-11.md) · [Gallery and device backup](PHOTO-GALLERY.md)
 

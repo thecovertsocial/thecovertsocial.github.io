@@ -92,3 +92,25 @@ export function labelExtras(text, values = {}) {
   }
   return out;
 }
+
+// Device OCR can finish while a request is already in flight. Never
+// silently merge two different measurements or release identifiers.
+export function conflictingDetails(text, values) {
+  const { hints } = readFacts(text);
+  const conflicts = ["size", "age", "year", "edition", "proof", "abv"].filter(
+    (key) =>
+      hints[key] && values[key] && String(hints[key]) !== String(values[key]),
+  );
+  if (
+    (values.proof &&
+      hints.abv &&
+      Math.abs(values.proof - 2 * hints.abv) > 0.11) ||
+    (values.abv &&
+      hints.proof &&
+      Math.abs(hints.proof - 2 * values.abv) > 0.11) ||
+    conflicts.some((k) => k === "abv" || k === "proof")
+  )
+    for (const key of ["proof", "abv"])
+      if (values[key] && !conflicts.includes(key)) conflicts.push(key);
+  return conflicts;
+}
