@@ -49,3 +49,22 @@ A record must fit 850,000 bytes. The synced client still caps a collection at
 shows available space where the browser reports it. The [preview 12
 test](PREVIEW-12.md) round-tripped 345 MB on desktop Chromium.
 No mobile limit has been established.
+
+The separate Firebase sync client limits each batch to 400 changes and
+8 MB. Large restores can exceed a single batch. Firestore has a 1 MiB
+document ceiling. Check [published quotas and storage constraints](PREVIEW-12.md#storage-and-pricing)
+before a migration. No automatic photo deletion.
+
+## Checks
+
+Run `node ops/gallery-test.js` against the lab on port 3002 for a generated
+three-view label and simulated provider. Run `node sync-test.js` for the
+offline queue and cross-browser sync. Use `node ops/device-test.js` for
+gallery selection, legacy records, large backups and conflicting writes.
+
+Run `sh gift-check.sh` with the official emulators for the compatibility,
+gallery and reviewed staging rules. The older staging contract permits
+one photo. The gallery candidate in `gift-gallery.rules` is emulator-only.
+It tests full-gallery reads and edits by an authorized manager, access
+denial after revocation and denial for guests and strangers. No Firebase
+rollout is part of this build.

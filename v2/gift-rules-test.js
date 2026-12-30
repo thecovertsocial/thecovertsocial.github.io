@@ -1,5 +1,7 @@
-// Loopback only. Test the compatibility fixture and the separate staging policy.
-const staging = process.argv.includes("--staging");
+// Loopback only. Exercise the legacy fixture, the reviewed staging
+// policy, and the gallery candidate without changing any remote rules.
+const gallery = process.argv.includes("--gallery");
+const staging = gallery || process.argv.includes("--staging");
 import {
   initializeTestEnvironment,
   assertFails as no,
@@ -16,6 +18,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
 if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8398")
   throw Error("Requires the isolated gift emulator.");
 const env = await initializeTestEnvironment({
@@ -24,7 +27,11 @@ const env = await initializeTestEnvironment({
     host: "127.0.0.1",
     port: 8398,
     rules: readFileSync(
-      staging ? "gift-staging.rules" : "gift-compat.rules",
+      gallery
+        ? "gift-gallery.rules"
+        : staging
+          ? "gift-staging.rules"
+          : "gift-compat.rules",
       "utf8",
     ),
   },
@@ -84,17 +91,27 @@ try {
       photo: "data:image/jpeg;base64,YWJj",
       credit: "",
     };
-    await yes(
-      setDoc(bottle(owner), {
-        record: {
-          ...sample,
-          photo: viewPhoto.photo,
-          photoRole: "Front",
-          extraPhotos: [viewPhoto, { ...viewPhoto, role: "Close-up" }],
-        },
-      }),
-    );
-    await yes(setDoc(bottle(owner), record));
+    const photos = {
+      record: {
+        ...sample,
+        photo: viewPhoto.photo,
+        photoRole: "Front",
+        extraPhotos: [viewPhoto, { ...viewPhoto, role: "Close-up" }],
+      },
+    };
+    if (gallery) {
+      await yes(setDoc(bottle(owner), photos));
+      const snapshot = await getDoc(bottle(owner));
+      assert.deepEqual(snapshot.data(), photos);
+      for (const db of [guest, other, manager]) {
+        await no(getDoc(bottle(db)));
+        await no(setDoc(bottle(db), photos));
+      }
+      await yes(setDoc(bottle(owner), record));
+    } else {
+      // The deployed rehearsal contract still accepts only one image.
+      await no(setDoc(bottle(owner), photos));
+    }
     for (const invalid of [
       { id: "other" },
       { name: "  " },
@@ -102,6 +119,15 @@ try {
       { qty: "1.5" },
       { qty: -1 },
       { extraPhotos: [viewPhoto] },
+      { photoRole: "Front" },
+      { photo: viewPhoto.photo, photoRole: "Unknown" },
+      { photo: viewPhoto.photo, extraPhotos: "invalid" },
+      ...[
+        { ...viewPhoto, role: "Unknown" },
+        { ...viewPhoto, credit: "x".repeat(2001) },
+        { ...viewPhoto, private: true },
+        { ...viewPhoto, photo: "" },
+      ].map((view) => ({ photo: viewPhoto.photo, extraPhotos: [view] })),
       {
         photo: viewPhoto.photo,
         extraPhotos: [viewPhoto, viewPhoto, viewPhoto],
@@ -208,6 +234,36 @@ try {
   }
   await no(join(other, "other", code));
   await yes(setDoc(bottle(manager), record));
+  if (gallery) {
+    const shared = {
+      record: {
+        ...record.record,
+        photo: "data:image/jpeg;base64,YWJj",
+        photoRole: "Back",
+        extraPhotos: [
+          {
+            role: "Front",
+            photo: "data:image/jpeg;base64,ZGVm",
+            credit: "Test",
+          },
+          {
+            role: "Close-up",
+            photo: "data:image/jpeg;base64,Z2hp",
+            credit: "",
+          },
+        ],
+      },
+    };
+    await yes(setDoc(bottle(owner), shared));
+    const fromOwner = (await getDoc(bottle(manager))).data();
+    assert.deepEqual(fromOwner, shared);
+    fromOwner.record.qty = "2";
+    await yes(setDoc(bottle(manager), fromOwner));
+    const fromManager = (await getDoc(bottle(owner))).data();
+    assert.deepEqual(fromManager, fromOwner);
+    await no(getDoc(bottle(guest)));
+    await no(getDoc(bottle(other)));
+  }
   await no(deleteDoc(member(manager, "manager")));
   await no(getDocs(collection(manager, "users/owner/members")));
   const publish = (db, extra = {}) => {
@@ -263,7 +319,7 @@ try {
   await no(deleteDoc(bottle(owner)));
   console.log(
     "PASS " +
-      (staging ? "staging" : "fixture") +
+      (gallery ? "gallery candidate" : staging ? "staging" : "fixture") +
       " rules for V1 wrappers, atomic join, seven-day limits, guest privacy, manager rights, revocation and tombstones",
   );
 } finally {

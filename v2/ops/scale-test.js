@@ -124,7 +124,18 @@ try {
   await p.fill("#search", "Scale test " + (n - 1));
   await click("view:" + (n - 1));
   await click("viewPhoto:2");
-  assert.equal(await p.locator(".fullPhoto").getAttribute("alt"), "Close-up");
+  // Reading the selected gallery Blob and decoding its JPEG are asynchronous.
+  // Wait for the pressed state and the actual close-up, then compare bytes.
+  await p
+    .locator('[data-act="viewPhoto:2"][aria-pressed="true"]')
+    .waitFor({ timeout: 5000 });
+  const photo = p.locator('.fullPhoto[alt="Close-up"]');
+  await photo.evaluate((img) => img.decode(), null, { timeout: 5000 });
+  const content = await photo.getAttribute("src");
+  assert(
+    content === photos[(3 * (n - 1) + 2) % photos.length],
+    "Wrong gallery image",
+  );
   await click("close");
   await click("Settings");
   const exporting = Date.now();

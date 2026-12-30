@@ -55,6 +55,11 @@ for (const [section, changes] of [
 }
 const tested = readFileSync("gift-staging.rules", "utf8");
 const local = readFileSync("gift-compat.rules", "utf8");
+const gallery = readFileSync("gift-gallery.rules", "utf8");
+// Exercise the candidate only on loopback. Neither direction of policy
+// comparison may accidentally authorize it for an existing staging site.
+assert.throws(() => policy(tested, gallery, true), /unreviewed local policy/);
+assert.throws(() => policy(gallery, tested, true), /unexpected active/);
 const locked =
   "rules_version = '2';\nservice cloud.firestore { match /databases/{database}/documents { match /{document=**} { allow read, write: if false; } } }";
 assert.equal(policy(tested, tested, false), "matched");

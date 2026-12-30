@@ -123,6 +123,9 @@ try {
   assert.match(await card.locator("small").first().innerText(), /bourbon/i);
   await card.locator("button").first().click();
   await act("viewPhoto:2");
+  await p
+    .locator('[data-act="viewPhoto:2"][aria-pressed="true"]')
+    .waitFor({ timeout: 5000 });
   assert.equal(
     await p.locator("#gallery .fullPhoto").getAttribute("alt"),
     "Back",

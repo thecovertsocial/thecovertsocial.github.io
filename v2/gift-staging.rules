@@ -46,24 +46,11 @@ service cloud.firestore {
       return text(v, 850000) &&
         (v == '' || v.matches('^data:image/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/=]+$'));
     }
-    function extraView(v) {
-      return v is map && v.keys().hasOnly(['photo','role','credit']) &&
-        v.role in ['Front','Back','Close-up'] && v.credit is string && v.credit.size() <= 2000 &&
-        v.photo is string && v.photo.size() <= 850000 &&
-        v.photo.matches('^data:image/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/=]+$');
-    }
-    function gallery(b) {
-      let a = b.get('extraPhotos', []);
-      return b.get('photoRole','Front') in ['Front','Back','Close-up'] &&
-        a is list && a.size() <= 2 &&
-        ((a.size()==0 && !('photoRole' in b)) || (b.photo is string && b.photo.size()>0)) &&
-        (a.size()<1 || extraView(a[0])) && (a.size()<2 || extraView(a[1]));
-    }
     function allowedFields() {
       return ['id','name','brand','category','type','edition','age','year','proof','abv',
         'size','qty','distillery','country','region','status','price','value','date',
         'location','rating','notes','favorite','photo','barcode','source','custom','tasting',
-        'valueSource','confidence','history','addedAt','mashBill','photoCredit','photoRole','extraPhotos'];
+        'valueSource','confidence','history','addedAt','mashBill','photoCredit'];
     }
     function detail(b) {
       return text(b.get('category',''), 180) && text(b.get('type',''), 500) &&
@@ -85,7 +72,7 @@ service cloud.firestore {
         numberField(b.get('age',''),999) && numberField(b.get('year',''),9999) &&
         numberField(b.get('size',''),1000000) && numberField(b.get('price',''),999999999999) &&
         numberField(b.get('value',''),999999999999) && b.get('favorite',false) is bool &&
-        h is list && h.size() <= 500 && photo(b.get('photo','')) && gallery(b) && detail(b);
+        h is list && h.size() <= 500 && photo(b.get('photo','')) && detail(b);
     }
     function wrapper(id) {
       let d = request.resource.data;
