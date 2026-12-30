@@ -1,6 +1,7 @@
 import {
   readMarketFile,
   checkedSKU,
+  ownPurchases,
   marketSources,
   openPriceCards,
 } from "./intelligence/market.js";
@@ -11,10 +12,11 @@ const el = (tag, content) => {
   return n;
 };
 let sources;
-export function mountMarket(root, row, background, example) {
+export function mountMarket(root, row, background, example, shelf = []) {
   if (!root) return;
   sources ??= marketSources(__PRICE_INDEX__);
-  const base = sources(row),
+  const purchases = ownPurchases(row, shelf),
+    base = sources(row),
     grid = el("div"),
     status = el("p"),
     summary = el("p"),
@@ -45,7 +47,7 @@ export function mountMarket(root, row, background, example) {
     actions,
   );
   function render() {
-    const quotes = [...imported, ...online, ...base];
+    const quotes = [...purchases, ...imported, ...online, ...base];
     grid.replaceChildren();
     for (const item of quotes) {
       const card = el("article");

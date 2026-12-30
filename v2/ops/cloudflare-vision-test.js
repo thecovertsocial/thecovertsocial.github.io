@@ -39,7 +39,7 @@ export async function checkCloudflare(recognize, trial) {
     assert.equal(result.reason, "transcription");
     assert.equal(result.details, undefined);
     const category = expression.match(
-      /Rum|Gin|Vodka|Cognac|Mezcal|Liqueur|Brandy/,
+      /Rum|Gin|Vodka|Cognac|Mezcal|Liqueur|Brandy|Baijiu|Pisco|Amaro|Aquavit/,
     )?.[0];
     assert.deepEqual(result.transcription, {
       ...(category ? { category } : {}),

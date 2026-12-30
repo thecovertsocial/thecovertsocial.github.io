@@ -333,6 +333,15 @@ export function createRecognizer(rows) {
     // eliminates its catalog row. Never substitute the standard bottle.
     const makers46 = photo && /\bmakers ?mark (?:no )?46\b/.test(printed);
     const strengthStyle = styles.some((phrase) => phrase.endsWith(" strength"));
+    // Flavours and finishes are variant evidence in either direction.
+    // Never substitute a plain bottling for a named flavour (or vice versa).
+    const flavours =
+      /^(?:honey|apple|peach|coconut|pineapple|watermelon|vanilla|cherry|mango|lemon|raspberry|grapefruit|coffee|caramel|cinnamon|peanut|salted|marshmallow|chocolate|spiced|bonded|stout|caskmates|caribbean)$/;
+    // A grain can be part of the catalog brand, even though it is a
+    // common word for ranking. Never infer a rye variant from its producer.
+    // Also catch adjacent words joined by label OCR.
+    const printedGrain = photo && printed.match(/(malt|rye) ?whiske?y\b/)?.[1];
+    const modifiers = photo ? query.filter((w) => flavours.test(w)) : [];
     const varieties = [
       "bourbon",
       "scotch",
@@ -350,6 +359,7 @@ export function createRecognizer(rows) {
       "unpeated",
     ];
     for (const { r, keys, identity, brand, details } of ids) {
+      const hits = brand.filter((w) => have.has(w));
       if (r.conflict || mismatched(r, q)) continue;
       // Do not fall through from an unreadable Old No. label to a
       // different Jack Daniel's expression on generic whiskey wording.
@@ -374,7 +384,133 @@ export function createRecognizer(rows) {
           !have.has(brand[1])
         )
           continue;
+        if (printedGrain && !identity.has(printedGrain)) continue;
+        if (brand.includes("rye") && !have.has("rye") && printedGrain !== "rye")
+          continue;
         const variants = (r.style || "").split(" · ").map(key);
+        const knownExpression = printedExpression(r, query);
+        const descriptive =
+          /^(?:smooth|sweet|mash|royal|sour|smoky|cream|light|finished|finish|distilled|premium|extra|solera|gran|reserva|original|london|dry|style|barrel|cask|select|special|irish|blend|bottled|blended|distillery|overproof|grappa|brut|classic|reserve|aged|superior|silver|gold|black|white|label|product|imported)$/;
+        if (
+          !hits.some(
+            (w) =>
+              (salient(w) && !flavours.test(w) && !descriptive.test(w)) ||
+              /^\d{4}$/.test(w),
+          )
+        )
+          continue;
+        // Require identifying words from the producer, not just a spirit,
+        // finish or portion of a compound brand.
+        const anchors = brand.filter(
+          (w) => salient(w) && !descriptive.test(w) && !flavours.test(w),
+        );
+        if (anchors.length && !anchors.some((w) => have.has(w))) continue;
+        if (brand.some((w) => /^\d{2,4}$/.test(w) && !have.has(w))) continue;
+        if (r.age && !q.age && !have.has(r.age) && details.size) continue;
+        if (!knownExpression && modifiers.some((w) => !identity.has(w)))
+          continue;
+        if (brand.some((w) => flavours.test(w) && !have.has(w))) continue;
+        if (/\b(?:cask|barrel) strength\b/.test(key(r.style)) && !strengthStyle)
+          continue;
+        if (
+          /\boverproof\b/.test(key(r.style)) &&
+          !/\boverproof/.test(printed) &&
+          !q.abv &&
+          !q.proof
+        )
+          continue;
+        if (
+          query.some((w) => /^(?:reserve|overproof|overproofrum)$/.test(w)) &&
+          !identity.has("reserve") &&
+          !identity.has("overproof") &&
+          !knownExpression
+        )
+          continue;
+        if (
+          /\b(?:gin|rum|tequila|vodka)\b/.test(key(r.brand)) &&
+          !brand.every((w) => have.has(w))
+        )
+          continue;
+        if (
+          !r.age &&
+          !r.edition &&
+          brand.length === 1 &&
+          variants.at(-1) === brand[0] &&
+          variants[0] === "vodka" &&
+          !have.has("vodka") &&
+          !q.abv &&
+          !q.proof
+        )
+          continue;
+        const whole = brand.every((w) => have.has(w));
+        if (
+          !whole &&
+          brand.some(
+            (w) =>
+              w.length >= 4 &&
+              salient(w) &&
+              !descriptive.test(w) &&
+              !have.has(w) &&
+              !query.some((t) => t.length >= 5 && oneOff(t, w)),
+          )
+        )
+          continue;
+        const style = variants[0];
+        if (
+          /^(reposado|blanco|anejo|extra anejo|joven)$/.test(style) &&
+          !printed.includes(" " + style + " ") &&
+          !(/^(?:blanco)$/.test(style) && /\b(?:silver|plata)\b/.test(printed))
+        )
+          continue;
+        if (
+          !knownExpression &&
+          !q.age &&
+          !q.proof &&
+          !q.abv &&
+          !query.some(
+            (w) => !brand.includes(w) && (identity.has(w) || salient(w)),
+          ) &&
+          new Set(hits).size < 2
+        )
+          continue;
+        // Require the variant itself. "Select Reserve" and "Gold Reserve"
+        // share a descriptor. Neither should establish the other.
+        if (variants.length > 1 && !knownExpression && !r.edition) {
+          const last = variants.at(-1);
+          const tail = words(last).filter((w) => !brand.includes(w));
+          if (
+            last.endsWith(" reserve") &&
+            !tail.filter((w) => !/^\d+$/.test(w)).every((w) => have.has(w))
+          )
+            continue;
+          const descriptiveOnly =
+            /(?: base| origin| agave| multi origin)$/.test(last) ||
+            /^(?:vegan|distilled|intensely smooth premium|100 agave)$/.test(
+              last,
+            );
+          const specificTail = tail.filter(
+            (w) =>
+              salient(w) ||
+              /^(?:gold|black|green|blue|white|red|blanco|reposado|anejo|bonded|double)$/.test(
+                w,
+              ),
+          );
+          if (
+            specificTail.length &&
+            !descriptiveOnly &&
+            !tail.every((w) => have.has(w)) &&
+            !have.has(tail.join("")) &&
+            !specificTail.some((w) => have.has(w) && !descriptive.test(w)) &&
+            !(
+              r.age &&
+              (q.age || have.has(r.age)) &&
+              ["peated", "sherry cask"].includes(last)
+            ) &&
+            !(r.category === "Cognac" && /^1[5-8]\d{2}/.test(last)) &&
+            !(last === "carta blanca superior" && have.has("superior"))
+          )
+            continue;
+        }
         // A Cognac cru is shared across grades. Require visible grade
         // or expression evidence before ranking a particular bottling.
         if (r.category === "Cognac" && variants.length > 1) {
@@ -425,7 +561,6 @@ export function createRecognizer(rows) {
       if (strengthStyle && !/\b(?:cask|barrel) strength\b/.test(key(r.label)))
         continue;
       const anchors = keys.filter((w) => have.has(w));
-      const hits = brand.filter((w) => have.has(w));
       // A common label word alone should never make a rare bottle appear.
       if (
         photo &&
@@ -495,7 +630,19 @@ export function createRecognizer(rows) {
         photo && !typed && !row.barcode && !row.edition && !row.year
           ? printedExpression(r, query)
           : undefined;
-      if (expanded && !joined) continue;
+      if (
+        expanded &&
+        !joined &&
+        !(
+          found.length === 1 &&
+          found[0].exact &&
+          key(found[0].row.brand) === key(r.brand) &&
+          r.style?.includes(" · ") &&
+          words(r.style.split(" · ").at(-1)).some(salient) &&
+          words(r.style.split(" · ").at(-1)).every((w) => have.has(w))
+        )
+      )
+        continue;
       const score =
         (expression ? 24 : 0) +
         (joined ? 18 : 0) +
@@ -569,6 +716,17 @@ export function createRecognizer(rows) {
         )
           needsYear = true;
         continue;
+      }
+      if (
+        photo &&
+        !r.age &&
+        !r.edition &&
+        key(r.style) === "single malt" &&
+        brand.filter(salient).length === 1
+      ) {
+        c.family = true;
+        c.fields = { brand: r.brand, category: r.category };
+        c.id = "family-" + r.id;
       }
       if (r.age && !q.age && !have.has(r.age) && !details.size) {
         // A printed style may be shared by multiple ages. Offer only the

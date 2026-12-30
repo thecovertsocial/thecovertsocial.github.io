@@ -2103,3 +2103,13 @@ dialog.picker {
 #editor .reviewFields input {width:100%;min-width:0;font-size:16px}
 #editor .reviewFields label {min-width:0;font-size:.9rem}
 #editor .capture label:has(input:disabled){opacity:.55}
+/* Device library and multi-view review */
+.moreRows {width:100%;margin:12px auto;min-height:48px}
+#editor .photoNames {margin-block:6px;padding:0 12px}
+#editor .photoNames summary {min-height:44px;display:flex;align-items:center;justify-content:space-between}
+#editor .photoNames summary::after {content:"Change";font-size:.9rem;color:var(--accent)}
+#editor .photoNames[open] summary::after {content:"Done"}
+#editor .reviewFields label {display:flex;flex-direction:column;gap:6px}
+#editor .reviewFields input {min-height:46px}
+#editor .live-crop > button {width:100%;margin-top:8px;min-height:44px}
+@media(max-width:360px){#editor .reviewFields{grid-template-columns:minmax(0,1fr)}}

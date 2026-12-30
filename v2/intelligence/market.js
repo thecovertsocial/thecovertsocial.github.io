@@ -233,3 +233,39 @@ export function openPriceCards(row, observations) {
       url: publicLink(x.source.split(" · ").at(-1)),
     }));
 }
+
+// Reuse the strict quote identity check. User-recorded prices are personal
+// context, never a retail listing, third-party sale, or valuation input.
+export function ownPurchases(row, rows, today) {
+  if (!row.brand || !row.name || !row.size) return [];
+  const seen = new Set(),
+    cards = [];
+  for (const item of rows) {
+    if (!allowedDate(item.date, today) || !money(Number(item.price))) continue;
+    if (
+      !["type", "category", "distillery"].every(
+        (k) => identity(item[k]) === identity(row[k]),
+      )
+    )
+      continue;
+    const proof = item.proof
+      ? Number(item.proof)
+      : item.abv
+        ? 2 * item.abv
+        : undefined;
+    if (item.abv && Math.abs(proof - 2 * item.abv) > 0.011) continue;
+    if (!exact(row, { ...item, size: +item.size, proof })) continue;
+    const key = item.date + "/" + item.price;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cards.push({
+      kind: "You paid",
+      currency: "USD",
+      amount: Number(item.price),
+      date: item.date,
+      source: "Your collection",
+      note: "Recorded purchase per bottle",
+    });
+  }
+  return cards.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+}

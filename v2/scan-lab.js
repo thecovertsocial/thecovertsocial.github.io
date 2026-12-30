@@ -1,5 +1,6 @@
 import { livePanel } from "./scan-live.js";
-// Imported only by --lab. Synthetic inventory in tab memory only.
+import { readLibrary, writeLibrary, forgetLibrary } from "./device-library.js";
+// Tab memory by default. Only an explicit action persists the collection.
 const bottle = {
   name: "Sample Reserve",
   brand: "Sample",
@@ -14,17 +15,47 @@ const bottle = {
 let rows = [bottle],
   rev = 0;
 export async function request(path, data) {
-  if (path === "load")
+  if (path === "load") {
+    const local = await readLibrary(data.knownRevision).catch((e) => {
+      if (e.name === "SecurityError" && typeof data.knownRevision !== "string")
+        return null;
+      throw e;
+    });
+    if (local)
+      return {
+        ...local,
+        device: true,
+        owner: "lab",
+        me: "lab",
+        links: [],
+        owners: [],
+      };
+    if (typeof data.knownRevision === "string")
+      throw Error("Device copy removed. Back up this tab before reloading.");
     return {
-      rows: structuredClone(rows),
+      rows,
       rev,
+      device: false,
       owner: "lab",
       me: "lab",
       links: [],
       owners: [],
     };
+  }
+  if (path === "keep") {
+    const stamp = await writeLibrary(data.rows, [], undefined);
+    return { rev: stamp, device: true };
+  }
+  if (path === "forget") {
+    await forgetLibrary(data.rev);
+    rows = data.rows;
+    rev++;
+    return { rev, device: false };
+  }
   if (path === "save") {
-    rows = structuredClone(data.rows);
+    if (typeof data.rev === "string")
+      return { rev: await writeLibrary(data.rows, data.base, data.rev) };
+    rows = data.rows;
     return { rev: ++rev };
   }
   throw Error("This preview supports local bottle testing only.");

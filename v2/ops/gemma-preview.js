@@ -36,7 +36,18 @@ function quoted(doc) {
         (doc.evidence.includes(doc[k]) ||
           (["brand", "expression"].includes(k) &&
             doc.expression &&
-            doc.evidence.includes(doc.brand + " " + doc.expression)))),
+            (doc.evidence.includes(doc.brand + " " + doc.expression) ||
+              (k === "expression" &&
+                doc.evidence.some((_, start) =>
+                  doc.evidence
+                    .slice(start + 1)
+                    .some(
+                      (_, offset) =>
+                        doc.evidence
+                          .slice(start, start + offset + 2)
+                          .join(" ") === doc.expression,
+                    ),
+                )))))),
   );
 }
 function unique(recognize, text) {
@@ -119,7 +130,7 @@ function supportedVariant(phone, hosted, doc, text, recognize) {
 function suggestedSpirit(name) {
   const explicit =
     name.match(
-      /\b(?:bourbon|tequila|mezcal|scotch|vodka|cognac|liqueur|gin|rum|brandy)\b/gi,
+      /\b(?:bourbon|tequila|mezcal|scotch|vodka|cognac|liqueur|gin|rum|brandy|baijiu|pisco|amaro|aquavit|armagnac|soju|shochu|grappa)\b/gi,
     ) || [];
   if (/\belmer\s+t\.?\s+lee\b/i.test(name)) explicit.push("Bourbon");
   const unique = new Set(explicit.map((v) => v.toLowerCase()));
@@ -175,7 +186,36 @@ export function previewFields(doc, text, recognize) {
     }
     if (!quoted(doc)) return { reason };
     // Do not infer a vintage or batch. Keep unsupported numbers out of the form.
-    if (doc.releaseYear || doc.batch) return { reason: "release" };
+    if (doc.releaseYear || doc.batch) {
+      const parsed = readFacts(
+        [doc.batch, doc.releaseYear].filter(Boolean).join("\n"),
+      );
+      const phone = readFacts(text);
+      if (
+        parsed.ambiguous ||
+        phone.ambiguous ||
+        !doc.expression ||
+        (doc.batch && !parsed.hints.edition) ||
+        (doc.releaseYear && !parsed.hints.year) ||
+        Object.keys(parsed.hints).some(
+          (k) =>
+            !["edition", "year"].includes(k) ||
+            (phone.hints[k] && phone.hints[k] !== parsed.hints[k]),
+        )
+      )
+        return { reason: "release" };
+      const base = previewFields(
+        { ...doc, batch: null, releaseYear: null },
+        text,
+        recognize,
+      );
+      const identity = base.details || base.transcription;
+      if (!identity) return { reason: "release" };
+      return {
+        reason: "transcription",
+        transcription: { ...identity, ...base.proposed, ...parsed.hints },
+      };
+    }
     // A bare percentage is ambiguous in free text (e.g. 100% agave).
     // Only normalize it inside the already quoted provider ABV field.
     if (/^\d{1,2}(?:[.,]\d{1,2})?\s*%$/.test(doc.abv))
@@ -195,11 +235,22 @@ export function previewFields(doc, text, recognize) {
     if (!local) {
       // Keep all single-reader facts in the unverified review.
       const phone = recognize({}, text);
+      const only = phone.candidates[0];
+      // A lone producer reading can support a transcription, never an exact ID.
+      const sameProducer =
+        phone.candidates.length === 1 &&
+        only.brandOnly &&
+        !only.conflicts?.length &&
+        (compact(only.fields.brand) === compact(doc.brand) ||
+          (compact(only.fields.brand).length >= 6 &&
+            compact(doc.brand + " " + doc.expression).startsWith(
+              compact(only.fields.brand),
+            )));
       if (
         phone.multiple ||
         phone.conflict ||
         phone.needsYear ||
-        phone.candidates.length ||
+        (phone.candidates.length && !sameProducer) ||
         readFacts(text).ambiguous ||
         !doc.expression ||
         compact(doc.brand).length < 4 ||
@@ -270,6 +321,16 @@ export function previewFields(doc, text, recognize) {
     const proposed = Object.fromEntries(
       Object.entries(extra).filter(([k]) => !details[k]),
     );
+    for (const k of ["type", "distillery", "country", "region"]) {
+      const field = local.fields[k];
+      if (
+        field &&
+        clean(field) &&
+        compact(field).length > 3 &&
+        compact(text).includes(compact(field))
+      )
+        proposed[k] = field;
+    }
     return {
       id: local.id,
       details,

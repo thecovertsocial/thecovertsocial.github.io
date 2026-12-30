@@ -1,3 +1,6 @@
+import { archive, readArchive, bytesOf, deviceLimit } from "./archive.js";
+import { shelfMatch } from "./shelf-search.js";
+import { mergeReadings } from "./view-evidence.js";
 import {
   roles,
   views,
@@ -337,7 +340,15 @@ async function load(owner, auto = false) {
       auto && !prior.pending && prior.owner === owner ? prior.rev : undefined,
   });
   if (auto && (busy || modal.open || prior !== state)) return;
+  if (lab && prior.me && !prior.device && next.device) {
+    if (auto) return;
+    throw Error(
+      "A device collection exists in another tab. Back up this tab before reloading.",
+    );
+  }
   if (prior.me && prior.me !== next.me) return location.reload();
+  if (lab && prior.device && !next.device)
+    throw Error("Device copy removed. Back up this tab before reloading.");
   if (!next.rows) next.rows = prior.rows;
   const copy =
     next.owner === next.me
@@ -381,7 +392,9 @@ async function load(owner, auto = false) {
   if (
     auto &&
     (prior.rev === next.rev ||
-      (__FIREBASE__ && canonical(prior.rows) === canonical(next.rows))) &&
+      (__FIREBASE__ &&
+        !lab &&
+        canonical(prior.rows) === canonical(next.rows))) &&
     !offline &&
     JSON.stringify(prior.intel) === JSON.stringify(next.intel) &&
     JSON.stringify(prior.links) === JSON.stringify(next.links) &&
@@ -470,9 +483,16 @@ async function save(rows) {
     throw Error(
       "Add a brand for each bottle to keep your collection compatible.",
     );
-  if (!validInventory(rows) || new Blob([JSON.stringify(rows)]).size > 31000000)
+  if (
+    !validInventory(rows) ||
+    (lab
+      ? bytesOf(rows) > deviceLimit
+      : new Blob([JSON.stringify(rows)]).size > 31000000)
+  )
     throw Error(
-      "Check record IDs, names, brands, quantities, amounts, photos and the 31 MB limit.",
+      "Check record IDs, names, brands, quantities, amounts, photos and the " +
+        (lab ? "200" : "31") +
+        " MB limit.",
     );
   const pending = {
     ...state,
@@ -495,7 +515,7 @@ async function save(rows) {
   // A modal deliberately defers background refresh. After a reconnect,
   // attempt the ordinary conflict-checked transaction without replacing the
   // open draft. Pending local edits must still reconcile against their base.
-  if (state.pending || (offline && (!gift || !navigator.onLine)))
+  if (state.pending || (offline && !lab && (!gift || !navigator.onLine)))
     return stage();
   try {
     const result = await api("save", {
@@ -507,6 +527,7 @@ async function save(rows) {
     if (gift) offline = false;
     state = { ...state, rows, rev: result.rev, intel: result.intel };
   } catch (e) {
+    if (lab) throw e;
     if (isNetwork(e)) return stage();
     if (e.status !== 409) throw e;
     if (trusted()) await cache(pending);
@@ -517,7 +538,13 @@ async function save(rows) {
   }
   close();
   render();
-  toast("Collection saved");
+  toast(
+    lab
+      ? state.device
+        ? "Saved on this device"
+        : "Saved in this tab"
+      : "Collection saved",
+  );
   try {
     await cache();
   } catch {
@@ -594,7 +621,7 @@ function render() {
   const navHTML = guest
     ? ""
     : `<nav>${nav.map(([p, i]) => btn(p, p === "Add bottle" ? "Scan & add" : p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
-  app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (lab ? "2.1 preview · test data · reload to reset" : (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only") + "</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
+  app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (lab ? (state.device ? "2.1 preview 11 · on this device only" : "2.1 preview 11 · temporary · reload to reset") : (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only") + "</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : lab ? btn("refresh", "Refresh collection", RefreshCw, "", true) : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
  ${review || state.pending || offline ? `<div role="status" class="syncState">${offline ? "Offline · " : ""}${review ? "Changes need review" : state.pending ? "Edits saved locally · awaiting sync" : trusted() ? "Editing on this device" : "Read only"} ${btn("refresh", review ? "Review" : "Sync now", RefreshCw)}</div>` : ""}
  ${!guest && !mine ? `<p>Managing ${esc(state.owner)}</p>` : ""}
  ${gift && !guest && !offline && legacyNotice ? (legacyNotice === "unknown" ? '<p role="alert">Unable to check Version 1.3 storage. Keep this device’s data and try again.</p>' : legacyNote("legacy")) : ""}
@@ -679,7 +706,9 @@ function render() {
     results();
   }
 }
-function results() {
+let filtered = [];
+function results(limit = 36) {
+  const matchQuery = shelfMatch(query);
   const rows = state.rows
     .map((x, i) => ({ ...x, i }))
     .filter(
@@ -696,21 +725,7 @@ function results() {
         (category === "All spirits" || x.category === category) &&
         (!min || +x.value >= +min) &&
         normalize(x.location).includes(normalize(locationFilter)) &&
-        normalize(
-          [
-            x.name,
-            x.brand,
-            x.region,
-            x.type,
-            x.country,
-            x.category,
-            x.barcode,
-            x.distillery,
-            x.edition,
-            x.notes,
-            x.custom,
-          ].join(" "),
-        ).includes(normalize(query)),
+        matchQuery(state.rows[x.i]),
     );
   rows.sort((a, b) =>
     order === "Name"
@@ -721,10 +736,19 @@ function results() {
           ? (+b.rating || 0) - (+a.rating || 0)
           : b.i - a.i,
   );
+  filtered = rows.map((x) => x.i);
   $("#results").innerHTML =
     `<div class="row"><p role="status">${rows.length} ${rows.length === 1 ? "selection" : "selections"} · ${esc(order)}</p>${guest ? "" : btn("random", "Surprise me", Shuffle, "link")}</div>` +
     (rows.length
-      ? `<div class="cards ${prefs.list ? "list" : ""}">${rows.map((x) => `<article><button data-act="view:${x.i}">${art(x)}<span class="info"><small>${esc(x.category || x.brand || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`).join("")}</div>`
+      ? `<div class="cards ${prefs.list ? "list" : ""}">${rows
+          .slice(0, limit)
+          .map(
+            (x) =>
+              `<article><button data-act="view:${x.i}">${art(x)}<span class="info"><small>${esc(x.category || x.brand || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`,
+          )
+          .join(
+            "",
+          )}</div>${rows.length > limit ? btn("moreRows:" + limit, "Show more · " + (rows.length - limit) + " remaining", null, "moreRows") : ""}`
       : `<div class="empty">${icon(Wine)}<h2>${state.rows.length ? "No matches" : "Your shelf awaits"}</h2><p>${state.rows.length ? "Try another search or filter." : guest ? "No bottles on display." : "Start with a label, a barcode or a name."}</p>${guest ? "" : btn(state.rows.length ? "clear" : "Add bottle", state.rows.length ? "Clear filters" : "Add your first bottle", Plus, "primary")}</div>`);
 }
 function insights(a) {
@@ -860,10 +884,10 @@ function edit(x) {
  <div id="nextView" class="photoRoles" role="group" aria-label="Next photo"></div>
  <div class="capture">
  <label class="file primary">${icon(Camera)} Camera<input type="file" accept="image/*" capture="environment" id="camera"></label>
- <label class="file">${icon(PhotoIcon)} Photo library<input type="file" accept="image/*" id="photo"></label>
+ <label class="file">${icon(PhotoIcon)} Photo library<input type="file" accept="image/*" id="photo" multiple></label>
  ${btn("camera", "Scan barcode", ScanBarcode)}
  <button type="button" class="manual">${icon(Plus)} Enter name</button></div>
- <p class="scan-note">${lab && !x ? "Review your photo here. Choose Cloudflare AI or scan offline. Nothing uploads automatically." : "Label reading stays on this device." + (gift ? " First use downloads the reader." : "")}</p>
+ <p class="scan-note">${lab ? "Choose Cloudflare AI or scan offline. Select up to 3 views of one bottle. Nothing uploads automatically." : "Label reading stays on this device." + (gift ? " First use downloads the reader." : "")}</p>
  <div id="preview"></div>
  ${input("name")}${gift ? '<div id="label-help" class="label-help" aria-live="polite"></div>' : ""}${!gift && !x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
  <div class="coreFields">${fields("brand category status qty")}</div>
@@ -905,6 +929,13 @@ function edit(x) {
   let scanPanel;
   if (__GIFT_MODE__) {
     attachCatalog(form, !x, () => showPrices(form));
+    form.addEventListener("gift:local-code", (e) => {
+      suggest(e.detail);
+      if (!matches.length && !$("#label-help").textContent)
+        $("#label-help").textContent =
+          "Code saved to draft. No local listing. Check the name or try Review photo.";
+      showPrices(form);
+    });
     if (__GIFT_MODE__ === "lab")
       scanPanel = import("./scan-lab.js")
         .then(({ practice }) => practice(form))
@@ -941,11 +972,7 @@ function edit(x) {
         if (ticket !== capture || !form.isConnected || snapshot !== draft)
           return;
       }
-      await readLabel(
-        false,
-        undefined,
-        parts.map((t) => t.slice(0, Math.floor(596 / items.length))).join("\n"),
-      );
+      await readLabel(false, undefined, mergeReadings(parts));
     }
   };
   form.elements.barcode.oninput = (e) => {
@@ -960,43 +987,69 @@ function edit(x) {
   showPrices(form);
   for (const id of ["camera", "photo"])
     $("#" + id).onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
+      const files = Array.from(e.target.files);
+      if (!files.length) return;
       e.target.value = "";
-      if (views(draft).length >= 3)
-        return toast("Remove a photo before adding another.");
+      const prior = views(draft);
+      if (files.length + prior.length > 3)
+        return toast(
+          "Choose up to " + (3 - prior.length) + " more photos of this bottle.",
+        );
       if (form.dataset.preparing)
         return toast("Wait for the current photo to load.");
-      const ticket = ++capture;
+      const ticket = ++capture,
+        before = draft;
       const role = form.querySelector(
         "#nextView [aria-pressed=true]",
       ).textContent;
       form.dataset.preparing = "yes";
+      const note = form.querySelector(".scan-note");
+      const message = note.textContent;
+      form.dispatchEvent(new Event("gift:photo"));
       try {
-        const image = await createImageBitmap(file),
-          scale = Math.min(1, 1440 / Math.max(image.width, image.height)),
-          c = document.createElement("canvas");
-        c.width = image.width * scale;
-        c.height = image.height * scale;
-        c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
-        image.close();
-        if (!form.isConnected || ticket !== capture) return;
-
+        const items = [...prior];
+        let c;
+        for (const file of files) {
+          note.textContent =
+            "Preparing photo " +
+            (items.length + 1) +
+            " of " +
+            (prior.length + files.length) +
+            "…";
+          const image = await createImageBitmap(file);
+          try {
+            if (!form.isConnected || ticket !== capture || draft !== before)
+              return;
+            const scale = Math.min(
+              1,
+              1440 / Math.max(image.width, image.height),
+            );
+            c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(image.width * scale));
+            c.height = Math.max(1, Math.round(image.height * scale));
+            c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
+          } finally {
+            image.close();
+          }
+          const photo = compress(
+            c,
+            790000 - items.reduce((n, v) => n + v.photo.length, 0),
+          );
+          items.push({
+            role: items.length === prior.length ? role : nextView(items),
+            photo,
+            credit: "",
+          });
+        }
         stream?.stop();
-        form.dispatchEvent(new Event("gift:photo"));
         scanRequest++;
         $("#matches").replaceChildren();
-        const items = views(draft);
-        const fresh = compress(
-          c,
-          790000 - items.reduce((n, v) => n + v.photo.length, 0),
-        );
-        items.push({ role, photo: fresh, credit: "" });
         draft = withViews(draft, items);
         selectedPhoto = items.length - 1;
+        note.textContent = message;
         preview();
         if (items.length > 1) {
-          if (!x && lab) await form.reviewPhotos();
+          if (!x && (lab || files.length > 1)) await form.reviewPhotos();
           else toast("Photo added. Save to keep it or review all photos.");
           return;
         }
@@ -1007,7 +1060,12 @@ function edit(x) {
           const analyze = await scanPanel;
           if (!active()) return;
           if (analyze) {
-            analyze(c, (text, crop) => readLabel(false, crop, text));
+            analyze(
+              c,
+              (text, crop) => readLabel(false, crop, text),
+              null,
+              photo,
+            );
             return;
           }
           form.querySelector(".scan-note").textContent =
@@ -1037,6 +1095,8 @@ function edit(x) {
             : "Choose a supported photo.",
         );
       } finally {
+        if (note.textContent.startsWith("Preparing photo"))
+          note.textContent = message;
         delete form.dataset.preparing;
       }
     };
@@ -1272,7 +1332,7 @@ function preview() {
     $("#" + id).disabled = items.length >= 3;
 
   $("#preview").innerHTML = draft.photo
-    ? `${gallery(items, true)}<div class="photoTools">${items.length > 1 ? btn("reviewPhotos", "Review all photos", null, "primary") : lab ? btn("reviewPhotos", "Review photo") : ""}${selectedPhoto ? btn("mainPhoto", "Make main") : ""}${btn("ocr", lab ? "Read offline" : "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
+    ? `${gallery(items, true)}<details class="photoNames"><summary>Photo label · ${esc(chosen.role)}</summary><div class="photoRoles">${roles.map((r) => btn("viewRole:" + r, r, null, r === chosen.role ? "selected" : "")).join("")}</div></details><div class="photoTools">${items.length > 1 ? btn("reviewPhotos", "Review all photos", null, "primary") : lab ? btn("reviewPhotos", "Review photo") : ""}${selectedPhoto ? btn("mainPhoto", "Make main") : ""}${btn("ocr", lab ? "Read offline" : "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
     : "";
   if (__GIFT_MODE__ && draft.photo) {
     labelFocus(
@@ -1491,7 +1551,7 @@ function view(i) {
   if (__GIFT_MODE__ && !guest) {
     const root = $("#market");
     const info = research.read(state.me, x);
-    mountMarket(root, x, info);
+    mountMarket(root, x, info, undefined, prefs.hideValue ? [] : state.rows);
     if (__GIFT_MODE__ === "lab" && x.id === "practice")
       import("./scan-lab.js").then(({ examples }) => {
         if (root?.isConnected) {
@@ -1516,7 +1576,7 @@ function settings() {
   const start = `<h1>Settings</h1><label class="search settingsSearch">${icon(Search)}<input type="search" id="settings-search" aria-label="Find a setting" placeholder="Find a setting"></label><div class="panels"><section><h2>Display</h2>${segments("mode", "Appearance", themes, prefs.mode || "System")}<button type="button" class="valueSwitch" role="switch" aria-label="Hide card values" aria-checked="${!!prefs.hideValue}" data-act="values">Hide card values <span>${prefs.hideValue ? "On" : "Off"}</span></button></section>`;
 
   if (lab)
-    return `${start}<section><h2>Scan & privacy</h2><p>Camera and Photo library read labels on your device. Live Gemma sends a reviewed crop only with your permission. Sample scans replay previous results.</p><p>Test bottles stay in this tab. Reloading clears the collection.</p></section><section><h2>Private backup</h2><p>Both exports include your photos. JSON also preserves history. Restore only your own backups.</p><div class="actions">${btn("backup", "Backup JSON")}${btn("excel", "Export Excel")}<label class="file">Restore<input type="file" id="restore" accept=".xlsx,.json"></label></div></section><section><h2>Price references</h2><p>Sample Reserve uses fictional prices. Other bottles may have dated retail references. Check the source, date and size before using an estimate.</p></section></div>`;
+    return `${start}<section><h2>Scan & privacy</h2><p>Camera and Photo library read labels on your device. Live Gemma sends a reviewed crop only with your permission. Sample scans replay previous results.</p></section><section><h2>Device collection</h2><p>${state.device ? "Saved in this browser on this device. Clearing site data or browser eviction can erase it. Keep a private JSON backup." : "Test bottles stay in this tab. Reloading clears the collection unless you keep a copy on this device."}</p><p>${(bytesOf(state.rows) / 1000000).toFixed(1)} of 200 MB · No cloud sync</p>${state.device ? btn("forgetLab", "Remove device copy") : btn("keepLab", "Keep on this device", null, "primary")}</section><section><h2>Private backup</h2><p>JSON preserves photos and history. Excel includes a photo sheet. Use JSON above 31 MB. Restore only your own backups.</p><div class="actions">${btn("backup", "Backup JSON")}${btn("excel", "Export Excel")}<label class="file">Restore<input type="file" id="restore" accept=".xlsx,.json"></label></div></section><section><h2>Price references</h2><p>Sample Reserve uses fictional prices. Other bottles may have dated retail references. Check the source, date and size before using an estimate.</p></section></div>`;
   return `${start}<section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}</section>
  ${gift ? '<section class="install"><h2>Keep Covert Social close</h2><p>On iPhone, open this site in Safari, tap Share, then Add to Home Screen. Choose Open as Web App if offered.</p><p>Enable offline access below only on a private device. Keep a backup before clearing browser data.</p></section>' : ""}
  <section><h2>Local catalog</h2>${gift ? "<p>Name and photo matching checks 12,473 spirits on this device. Confirm the label, size and release. Prices are dated references.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${gift && mine ? `<h3>Automatic checks</h3><p>While this tab is active, check up to 16 exact bottle barcodes with Open Prices and Open Food Facts for recent retail observations and missing photos. Results appear for review and expire after 15 minutes. Nothing is saved automatically.</p>${btn("checkCatalogTab", research.active(state.me) ? "Stop background checks" : "Enable checks in this tab")}` : ""}${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
@@ -1704,15 +1764,18 @@ function clearFilters() {
 function backup(records = state.rows, prefix = "covert-") {
   const a = document.createElement("a");
   a.download = prefix + new Date().toISOString().slice(0, 10) + ".json";
-  a.href = URL.createObjectURL(
-    new Blob([JSON.stringify(records)], { type: "application/json" }),
-  );
+  a.href = URL.createObjectURL(archive(records));
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 async function restore(file) {
   if (!file) return;
-  if (file.size > 31000000) throw Error("File exceeds the 31 MB limit.");
+  if (file.size > 31000000 && (!lab || !/\.json$/i.test(file.name)))
+    throw Error(
+      lab
+        ? "Use a JSON backup for larger device collections."
+        : "File exceeds the 31 MB limit.",
+    );
   const excel = /\.xlsx$/i.test(file.name);
   let rows = [];
   if (excel) {
@@ -1750,7 +1813,7 @@ async function restore(file) {
     }
     photos.finish();
     if (!rows.length) throw Error("Use an exported Excel template.");
-  } else rows = JSON.parse(await file.text());
+  } else rows = await readArchive(file);
   if (!Array.isArray(rows)) throw Error("Expected a JSON collection array.");
   if (
     confirm(
@@ -1888,6 +1951,11 @@ async function act(key) {
     }
     return render();
   }
+  if (a === "moreRows") {
+    results(i + 36);
+    $("#results .cards").children[i]?.querySelector("button")?.focus();
+    return;
+  }
   if (a === "filter") {
     const choices = [
       ...new Set([
@@ -1964,12 +2032,22 @@ async function act(key) {
     return preview();
   }
   if (a === "reviewPhotos") return $("#editor").reviewPhotos();
+  if (a === "viewRole") {
+    const items = views(draft).map((item) => ({ ...item }));
+    if (!roles.includes(id) || !items[selectedPhoto]) return;
+    const prev = items[selectedPhoto].role;
+    const other = items.find((item) => item.role === id);
+    if (other) other.role = prev;
+    items[selectedPhoto].role = id;
+    draft = withViews(draft, items);
+    return preview();
+  }
   if (a === "mainPhoto") {
     const items = views(draft);
     items.unshift(...items.splice(selectedPhoto, 1));
     draft = withViews(draft, items);
     selectedPhoto = 0;
-    $("#editor").dispatchEvent(new Event("gift:photo"));
+    // Changing the cover does not change the set of images being reviewed.
     return preview();
   }
   if (a === "rotatePhoto") {
@@ -2169,7 +2247,7 @@ async function act(key) {
     );
   }
   if (a === "random" || a === "blind") {
-    const pool = active();
+    const pool = a === "random" ? filtered.map((i) => state.rows[i]) : active();
     if (!pool.length) return toast("Add an in-stock bottle first.");
     blind = pool[Math.floor(Math.random() * pool.length)];
     if (a === "random") return view(state.rows.indexOf(blind));
@@ -2185,7 +2263,28 @@ async function act(key) {
     references = [];
     return render();
   }
+  if (lab && !guest && (a === "keepLab" || a === "forgetLab")) {
+    const keep = a === "keepLab";
+    if (keep === !!state.device) return;
+    if (
+      !confirm(
+        keep
+          ? "Save bottles and photos in this browser? Anyone using this browser profile can access them. Only use a private device."
+          : "Remove the device copy? This tab stays open. Export a backup first. Reloading will reset this collection.",
+      )
+    )
+      return;
+    const change = await api(keep ? "keep" : "forget", {
+      rows: state.rows,
+      rev: state.rev,
+    });
+    state = { ...state, ...change };
+    render();
+    return toast(keep ? "Device storage enabled" : "Device copy removed");
+  }
   if (a === "backup") return backup();
+  if (a === "excel" && lab && bytesOf(state.rows) > 31000000)
+    throw Error("Use Backup JSON for collections larger than 31 MB.");
   if (a === "excel")
     return (await import("write-excel-file/browser"))
       .default(workbook(state.rows, labels))
@@ -2462,6 +2561,10 @@ window.ononline = refresh;
 window.onoffline = () => {
   if (gift && guest) return hideGuest();
   if (!guest && state.me) {
+    if (lab) {
+      toast("Offline · local scanning and saving available");
+      return;
+    }
     offline = true;
     if (!modal.open) render();
   }

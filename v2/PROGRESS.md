@@ -1,6 +1,12 @@
 # Covert Social development handoff
 
-## 2.1 · Mobile collection and scan flow
+## 2.1 · Private preview 11
+
+[Build, benchmark and limitations](PREVIEW-11.md) · [Gallery and device backup](PHOTO-GALLERY.md)
+
+The checkout resumed cleanly at 24eea01. Use the GitHub development client and recognition engine. Two legacy Base44 main branches have no demonstrated advantage. The strategy prototype contributed search and label parsing. The private preview supports three photos per selection, editable evidence, local barcode checks and opt-in device storage. Review the new measurements before tuning again. Hold back a fresh set of full-resolution, mixed-spirit front and back labels for the next comparison. Verify the real host's OCR asset path and iPhone camera latency before release. No production changes.
+
+## Earlier 2.1 · Mobile collection and scan flow
 
 The private lab now uses the development collection, detail, editor and display controls. Brand search combines the pinned local index, imported references and the current collection. An unlisted bottle can be entered by hand. Offline recognition and optional Gemma review are separate actions. A transcription without catalog verification needs explicit confirmation, and only copies the name and brand. Replay samples are distinct from live scans. The temporary live credential expires independently of this branch. No production release or migration is included.
 

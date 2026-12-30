@@ -7,6 +7,15 @@ export function readFacts(text) {
   // reverse a proof line if the whole line is an explicit caption/value.
   let source = String(text)
     .slice(0, 600)
+    .replace(/\b(\d{2,4}\s*(?:ml|cl))(?=\d{1,2}(?:[.,]\d{1,2})?\s*%)/gi, "$1 ")
+    .replace(
+      /\b(?:alc(?:ohol)?\.?\s*\/\s*vol\.?|abv)\s*[:=]?\s*(\d{1,2}(?:[.,]\d{1,2})?)\s*%/gi,
+      "$1% ABV",
+    )
+    .replace(
+      /\b(\d{1,2})(?:\s+ans\s+d['’]âge|\s+años\s+de\s+edad|\s+jahre\s+alt)\b/gi,
+      "$1 years",
+    )
     // Some readers return the three stacked age lines bottom first.
     .replace(
       /^[ \t]*years?[ \t]*\r?\n[ \t]*(\d{1,2})[ \t]*\r?\n[ \t]*aged[ \t]*$/gim,

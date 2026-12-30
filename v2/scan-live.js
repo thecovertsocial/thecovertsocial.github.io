@@ -1,5 +1,7 @@
 // Private lab only. Review a new selection locally before any upload.
 
+import { mergeReadings, labelExtras } from "./view-evidence.js";
+import { validCode } from "./catalog.js";
 import { readBottle } from "./vision-reader.js";
 
 export function livePanel(form) {
@@ -42,6 +44,73 @@ export function livePanel(form) {
       if (!panel.contains(e.target) && e.target.type !== "file") stop();
     });
   let useOffline;
+  // Per-editor only. Reuse completed readings as the next photo arrives.
+  const scans = new Map();
+  function read(photo) {
+    if (!scans.has(photo)) {
+      if (scans.size === 3) scans.delete(scans.keys().next().value);
+      scans.set(
+        photo,
+        readBottle(photo).catch(() => {
+          scans.delete(photo);
+          return "";
+        }),
+      );
+    }
+    return scans.get(photo);
+  }
+  async function checkCode(photos, n) {
+    const codes = new Set();
+    const { BrowserMultiFormatReader } = await import("@zxing/browser");
+    for (const photo of photos) {
+      if (!current(n)) return;
+      const img = new Image();
+      img.src = photo;
+      await img.decode();
+      if (!current(n)) return;
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      c.getContext("2d").drawImage(img, 0, 0);
+      try {
+        const value = new BrowserMultiFormatReader()
+          .decodeFromCanvas(c)
+          .getText();
+        if (validCode(value)) codes.add(value.padStart(13, "0"));
+      } catch {
+        /* A front label usually has no code. */
+      }
+    }
+    if (!current(n) || !codes.size) return;
+    const code = [...codes][0];
+    const b = el("button", "Check barcode " + code + " offline");
+    b.type = "button";
+    b.onclick = () => {
+      if (!current(n)) return;
+      const field = form.elements.barcode;
+      if (
+        field.value &&
+        field.value.padStart(13, "0") !== code &&
+        !confirm("Replace the entered barcode?")
+      )
+        return;
+      stop();
+      field.value = code;
+      form.dispatchEvent(new Event("gift:barcode"));
+      form.dispatchEvent(new CustomEvent("gift:local-code", { detail: code }));
+      form.querySelector(".scan-note").textContent =
+        "Checked the barcode on this device. Review the label before saving.";
+      form.querySelector("#label-help").scrollIntoView({ block: "center" });
+    };
+    if (codes.size === 1) area.append(b);
+    else
+      area.append(
+        el(
+          "p",
+          "Different barcodes detected. Check that all photos show the same bottle.",
+        ),
+      );
+  }
   const button = (name, handler) => {
     const b = el("button", name);
     b.type = "button";
@@ -67,7 +136,7 @@ export function livePanel(form) {
       ),
     );
   }
-  async function inspect(crop, n, items) {
+  async function inspect(crop, n, items, source) {
     if (!current(n)) return;
     area.replaceChildren();
     status.textContent =
@@ -88,15 +157,18 @@ export function livePanel(form) {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     const reading = el("details");
+    checkCode(items?.map((x) => x.photo) || [source || crop], n).catch(
+      () => {},
+    );
     const local = (async () => {
-      if (!items) return readBottle(crop);
+      if (!items) return read(source || crop);
       const lines = [];
       for (const item of items) {
         if (!current(n)) return "";
-        const words = await readBottle(item.photo).catch(() => "");
-        lines.push(words.slice(0, Math.floor(596 / items.length)));
+        const words = await read(item.photo);
+        lines.push(words);
       }
-      return lines.join("\n");
+      return mergeReadings(lines);
     })()
       .then((value) => value.slice(0, 600).trim())
       .catch(() => "")
@@ -229,10 +301,18 @@ export function livePanel(form) {
             age: "Age (years)",
             abv: "ABV (%)",
             size: "Size (mL)",
+            type: "Style",
+            edition: "Edition / batch",
+            year: "Release year",
+            distillery: "Distillery",
+            country: "Country",
+            region: "Region",
           };
-          const values = tentative
+          const identified = tentative
             ? transcription
             : { ...details, ...proposed };
+          const extras = labelExtras(text, identified);
+          const values = { ...identified, ...extras };
           const entries = Object.entries(labels).filter(([k]) => values[k]);
           const fields = el("div");
           fields.className = "reviewFields";
@@ -250,7 +330,7 @@ export function livePanel(form) {
               title +
                 (field.value
                   ? " · existing"
-                  : tentative || proposed?.[k]
+                  : tentative || proposed?.[k] || extras[k]
                     ? " · verify"
                     : ""),
             );
@@ -265,6 +345,17 @@ export function livePanel(form) {
             inputs.set(k, input);
           }
           review.append(fields);
+          if (Object.keys(extras).length)
+            review.append(
+              el(
+                "small",
+                "From this device · " +
+                  Object.keys(extras)
+                    .map((k) => labels[k])
+                    .join(", ") +
+                  ". Check against the label.",
+              ),
+            );
           if (existing)
             review.append(
               el(
@@ -308,7 +399,7 @@ export function livePanel(form) {
               form.elements.namedItem(k).value = v;
             stop();
             form.querySelector("#label-help").textContent =
-              "Confirmed test draft. Choose Save bottle to add it to this tab.";
+              "Details confirmed. Choose Save bottle to add it to your collection.";
             if (save === "next") form.querySelector("#batch").checked = true;
             if (save) form.requestSubmit();
             else form.elements.namedItem("name").focus();
@@ -322,6 +413,11 @@ export function livePanel(form) {
             tentative ? "I verified these details" : "Confirm and fill draft",
             () => confirmLabel(false),
           );
+          if (tentative && !existing && form.querySelector("#batch")) {
+            button("I checked the label · save & scan next", () =>
+              confirmLabel("next"),
+            );
+          }
           button("Reject suggestion", () =>
             fallback(text, "Suggestion rejected."),
           );
@@ -340,10 +436,10 @@ export function livePanel(form) {
       if (current(n)) useOffline(text);
     });
   }
-  return (canvas, offline, combined) => {
+  return (canvas, offline, combined, source) => {
     form.querySelector(".scan-note").textContent =
-      "Only share a label you have permission to test. Adjust the crop below if needed.";
-    form.scanCrop = (crop, items) => {
+      "Add the back or a close-up above for more detail. Only send labels you may share.";
+    form.scanCrop = (crop, items, original) => {
       reset();
       panel.setAttribute("open", "");
       useOffline = (text) => {
@@ -352,7 +448,7 @@ export function livePanel(form) {
           "Offline review on this device. Choose a new photo to scan again.";
         offline(text || undefined, crop);
       };
-      inspect(crop, generation, items);
+      inspect(crop, generation, items, original);
     };
     if (combined) return form.scanCrop(combined.crop, combined.items);
     const scale = Math.min(1, 650 / Math.max(canvas.width, canvas.height));
@@ -360,6 +456,6 @@ export function livePanel(form) {
     small.width = Math.max(1, Math.round(canvas.width * scale));
     small.height = Math.max(1, Math.round(canvas.height * scale));
     small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
-    form.scanCrop(small.toDataURL("image/png"));
+    form.scanCrop(small.toDataURL("image/png"), null, source);
   };
 }
