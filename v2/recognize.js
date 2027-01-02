@@ -32,21 +32,4 @@ export async function recognize(photo) {
   }
 }
 
-export function labelHints(text) {
-  const fields = {};
-  const age = text.match(/\b(\d{1,2})\s*(?:years?\s+old|yrs?\b|yo\b)/i);
-  const abv = text.match(/\b(\d{1,2}(?:[.,]\d+)?)\s*%\s*(?:alc|abv|vol)/i);
-  const proof = text.match(/\b(\d{1,3}(?:\.\d+)?)\s*proof\b/i);
-  const size = text.match(/\b(\d+(?:[.,]\d+)?)\s*(ml|cl|l)\b/i);
-  if (age) fields.age = age[1];
-  if (abv) fields.abv = abv[1].replace(",", ".");
-  if (proof && +proof[1] <= 200) fields.proof = proof[1];
-  if (size)
-    fields.size = String(
-      Math.round(
-        Number(size[1].replace(",", ".")) *
-          { ml: 1, cl: 10, l: 1000 }[size[2].toLowerCase()],
-      ),
-    );
-  return fields;
-}
+export { labelHints } from "./label-facts.js";

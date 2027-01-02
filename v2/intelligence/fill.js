@@ -63,6 +63,8 @@ export function compatibleListing(row, p) {
     (!row.abv || Math.abs(+row.abv * 2 - p.proof) < 0.01) &&
     !row.year &&
     !row.edition &&
-    (!row.age || p.name.split(/\D+/).includes(String(row.age)))
+    (!row.age ||
+      Number(row.age) ===
+        Number(p.name.match(/\b(\d{1,2})[ -]*(?:years?|yrs?|yo|y)\b/i)?.[1]))
   );
 }

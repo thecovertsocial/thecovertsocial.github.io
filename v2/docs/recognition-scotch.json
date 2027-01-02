@@ -1,0 +1,58 @@
+[
+  {
+    "code": "5000281033143",
+    "brand": "Talisker",
+    "ids": [
+      "9719"
+    ],
+    "sku": "383174",
+    "source": "https://images.openfoodfacts.org/images/products/500/028/103/3143/front_de.7.400.jpg",
+    "sha256": "81f9201dd31db878e56330e853b46e6b17056f80110ae62fbf2fb09572da2988"
+  },
+  {
+    "code": "5018066112433",
+    "brand": "Glenfarclas",
+    "ids": [
+      "10371"
+    ],
+    "sku": "464636",
+    "source": "https://images.openfoodfacts.org/images/products/501/806/611/2433/front_de.4.400.jpg",
+    "sha256": "f670e313a6fa4e8b0c162e510175479a263f97cad5a99dd7299bdcaf17ccd259"
+  },
+  {
+    "code": "5000267116419",
+    "brand": "Johnnie Walker",
+    "ids": [
+      "9292"
+    ],
+    "sku": "31828",
+    "source": "https://images.openfoodfacts.org/images/products/500/026/711/6419/front_en.8.400.jpg",
+    "sha256": "3b05732d48d57baed3220201cc40bcb474716ef8e3d9a4ea47ea7baef00b8436"
+  },
+  {
+    "code": "0080432114926",
+    "brand": "The Glenlivet",
+    "ids": [],
+    "sku": "25621",
+    "source": "https://images.openfoodfacts.org/images/products/008/043/211/4926/front_en.3.400.jpg",
+    "sha256": "447619f49f83a94b476707f06e351deb9f1c36e9d58080b0d670e38d6e70c025"
+  },
+  {
+    "code": "5010327505138",
+    "brand": "The Balvenie",
+    "ids": [
+      "10398"
+    ],
+    "sku": "387316",
+    "source": "https://images.openfoodfacts.org/images/products/501/032/750/5138/front_en.29.400.jpg",
+    "sha256": "501981d84ae903a0bcb7231ce7606d8fec694b5edbb43a3aeeaf57261eb5d983"
+  },
+  {
+    "code": "5010496000427",
+    "brand": "McClelland's",
+    "ids": [],
+    "sku": "404160",
+    "source": "https://images.openfoodfacts.org/images/products/501/049/600/0427/front_fr.3.400.jpg",
+    "sha256": "6e9c728b78a625580f60b8d6191f0088b30b5ed9692a5ab993002f77f476b3f2"
+  }
+]

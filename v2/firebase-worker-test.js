@@ -1,4 +1,16 @@
 // Synthetic principals on hard-coded loopback emulators. No Firebase Admin SDK.
+import { initializeApp, deleteApp } from "firebase/app";
+import {
+  getAuth,
+  connectAuthEmulator,
+  signInWithEmailAndPassword,
+  signOut,
+} from "firebase/auth";
+import {
+  getFirestore,
+  connectFirestoreEmulator,
+} from "firebase/firestore/lite";
+import { processBatch } from "./intelligence/firestore-worker.js";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, unlinkSync } from "node:fs";
@@ -99,6 +111,64 @@ try {
         d.phase.stringValue === "queued" && !d.value && !d.notes && !d.photo,
     ),
   );
+  // Use a disposable, scoped principal after the owner has signed out.
+  // Move only the test clock so a real restart can immediately resume.
+  let stage = "sign-in";
+  const application = initializeApp(
+    { projectId: "demo-covert-social", apiKey: "demo-only" },
+    "retry-test",
+  );
+  const client = getAuth(application),
+    db = getFirestore(application);
+  connectAuthEmulator(client, "http://127.0.0.1:9198", {
+    disableWarnings: true,
+  });
+  connectFirestoreEmulator(db, "127.0.0.1", 8198);
+  try {
+    await signInWithEmailAndPassword(client, worker, secret);
+    const t = Date.now() - 45000;
+    let calls = 0;
+    const failure = async (request) => {
+      assert.deepEqual(Object.keys(request).sort(), ["barcode", "name"]);
+      calls++;
+      throw Error("PRIVATE_FAILURE");
+    };
+    stage = "overlap";
+    const attempts = await Promise.all(
+      [0, 1].map(() =>
+        processBatch(db, uid, { now: () => t, lookup: failure }),
+      ),
+    );
+    assert.equal(attempts[0] + attempts[1], 2);
+    stage = "persisted backoff";
+    const waiting = await jobs();
+    assert(
+      waiting.every(
+        (d) =>
+          d.phase.stringValue === "queued" &&
+          +d.attempt.integerValue === 1 &&
+          +d.due.integerValue === t + 30000 &&
+          d.result.stringValue === "",
+      ),
+    );
+    stage = "not due";
+    const count = calls;
+    assert.equal(
+      await processBatch(db, uid, { now: () => t + 29999, lookup: failure }),
+      0,
+    );
+    assert.equal(calls, count);
+    console.log(
+      "PASS overlapping background workers, redacted provider failure, retry delay and minimal request scope",
+    );
+  } catch (error) {
+    if (process.env.GITHUB_ACTIONS)
+      console.error("::error::Isolated retry test stopped at " + stage);
+    throw error;
+  } finally {
+    await signOut(client);
+    await deleteApp(application);
+  }
   const run = () =>
     execFileSync(
       process.execPath,

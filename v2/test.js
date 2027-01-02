@@ -24,6 +24,9 @@ const server = spawn(process.execPath, ["server.js"], {
   stdio: "inherit",
 });
 let browser;
+// Record fixture phases only. CI annotations may be the only available
+// diagnostics when Playwright or the browser returns no caller frame.
+let phase = "server startup";
 try {
   await waitForServer(server, url);
   browser = await chromium.launch({
@@ -49,6 +52,7 @@ try {
   const wait = (s) => p.locator(s).first().waitFor();
   const submit = async () => p.locator("button[type=submit]").first().click();
   const snap = async (name) => {
+    phase = "layout " + name;
     await p.evaluate(() => document.fonts.ready);
     await p.waitForTimeout(300);
     assert(
@@ -61,6 +65,7 @@ try {
     await p.screenshot({ path: dir + "/" + name + ".png" });
   };
   async function audit() {
+    phase += " accessibility";
     if (!(await p.evaluate(() => !!window.axe)))
       await p.evaluate(
         readFileSync("node_modules/axe-core/axe.min.js", "utf8"),
@@ -88,6 +93,7 @@ try {
   await p.setViewportSize({ width: 320, height: 720 });
   await snap("compact");
   await p.setViewportSize({ width: 390, height: 844 });
+  phase = "registration";
   const pw = p.locator("[name=password]");
   assert.equal(await pw.getAttribute("autocomplete"), "current-password");
   await click("reset");
@@ -104,6 +110,7 @@ try {
   await submit();
   await wait(".empty");
   await snap("empty");
+  phase = "catalog import";
   await click("Settings");
   const product = {
     brand: "Synthetic",
@@ -120,6 +127,7 @@ try {
     buffer: Buffer.from(JSON.stringify([product])),
   });
   await wait("[data-act=forgetCatalog]");
+  phase = "catalog selection and save";
   await click("Collection");
   await click("Add bottle");
   await fill("name", "Reserve");
@@ -138,6 +146,7 @@ try {
   await wait("article");
   await click("fav:0");
   await wait(".liked");
+  phase = "barcode image";
   await click("Add bottle");
   const barcode = await bwip.toBuffer({
     bcid: "ean13",
@@ -167,6 +176,7 @@ try {
   await snap("desktop");
   await click("view:0");
   await snap("detail");
+  phase = "quantity and insights";
   await click("edit:0");
   await fill("qty", "2");
   await submit();
@@ -174,6 +184,7 @@ try {
   await click("Insights");
   await wait(".panels");
   assert.match(await p.innerText("body"), /\$70.00/);
+  phase = "guest link";
   await click("Settings");
   await p.locator("#guest button[type=submit]").click();
   await wait("img.qr");
@@ -184,12 +195,13 @@ try {
   await click("close");
   await p.locator('[data-act^="revoke:"]').first().click();
   await p.locator('[data-act^="revoke:"]').waitFor({ state: "detached" });
-  await p.locator("[name=mode]").selectOption({ label: "Dark" });
+  await p.getByRole("radio", { name: "Dark" }).check();
   await snap("settings");
   await audit();
   await click("Collection");
   await click("layout");
   await snap("list");
+  phase = "filter and restock";
   await p.locator("#search").fill("Bourbon");
   assert.equal(await p.locator("article").count(), 1);
   await click("tab:Favorites");
@@ -207,6 +219,7 @@ try {
   await wait("article");
   await click("Settings");
   await click("trust");
+  phase = "backup downloads";
   await wait('[aria-label="Remove offline copy"]');
   const download = async (a) => {
     const done = p.waitForEvent("download");
@@ -219,6 +232,7 @@ try {
   assert.equal(records.length, 2);
   assert(records[0].favorite);
   p.on("dialog", (d) => d.accept());
+  phase = "spreadsheet restore";
   const saved = p.waitForResponse((r) => r.url() === url + "save");
   await p.locator("#restore").setInputFiles({
     name: "book.xlsx",
@@ -229,6 +243,7 @@ try {
   assert.equal((await saved).status(), 200);
   await click("Collection");
   await wait("article:nth-child(4)");
+  phase = "JSON restore";
   await click("Settings");
   const restored = p.waitForResponse((r) => r.url() === url + "save");
   await p.locator("#restore").setInputFiles({
@@ -240,12 +255,14 @@ try {
   await wait("[data-act=trust]");
   await click("Collection");
   assert.equal(await p.locator("article").count(), 2);
+  phase = "offline reload";
   await p.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await ctx.setOffline(true);
   await p.reload();
   await wait("article");
   assert.match(await p.innerText("body"), /Offline/);
   await ctx.setOffline(false);
+  phase = "online recovery";
   await p.reload();
   await wait("article");
   console.log(
@@ -254,6 +271,7 @@ try {
   function client() {
     let cookie = "";
     return async (path, data = {}, status = 200) => {
+      phase = "loopback " + path;
       const r = await fetch(url + path, {
         method: "POST",
         headers: { cookie, "content-type": "application/json", "x-vault": "2" },
@@ -341,6 +359,7 @@ try {
   assert.deepEqual(g.rows, project(records, {}));
   assert(!JSON.stringify(g).includes("PRIVATE_TEST"));
   const gp = await browser.newPage();
+  phase = "guest view";
   await gp.goto(url + "#guest=" + link.code);
   await gp.waitForSelector("article", { timeout: 4000 });
   assert.equal(await gp.locator("nav").count(), 0);
@@ -389,10 +408,17 @@ try {
     "PASS isolation, invite, guest, revocation, conflict, deletion, recovery, catalog validation",
   );
 } catch (e) {
-  if (browser?.contexts()[0]?.pages()[0])
-    console.log(
-      (await browser.contexts()[0].pages()[0].innerText("body")).slice(-550),
+  if (process.env.GITHUB_ACTIONS) {
+    const cause = String(e.cause?.code || "");
+    const code = /^[A-Z][A-Z_]{1,29}$/.test(cause) ? " " + cause : "";
+    const frame = String(e.stack).match(/\b([\w-]+\.[cm]?js:\d+:\d+)\b/);
+    console.error(
+      "::error::Collection check failed in " +
+        phase +
+        code +
+        (frame ? " at " + frame[1] : ""),
     );
+  }
   throw e;
 } finally {
   await browser?.close();

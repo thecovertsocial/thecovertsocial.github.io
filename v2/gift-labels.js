@@ -1,8 +1,12 @@
+import { relatedLabels } from "./intelligence/related.js";
+import { printedListing } from "./intelligence/label-reference.js";
 // Public, pinned reference data only. No inventory or account access.
-import { createMatcher } from "./intelligence/matcher.js";
+import { createRecognizer } from "./intelligence/recognition.js";
+import { indexPrices } from "./intelligence/listings.js";
+const price = indexPrices(__PRICE_INDEX__);
 async function initialize() {
   const response = await fetch("./catalog.bin", {
-    credentials: "omit",
+    credentials: __GIFT_MODE__ === "lab" ? "same-origin" : "omit",
     redirect: "error",
   });
   if (!response.ok) throw Error("Catalog unavailable");
@@ -18,13 +22,26 @@ async function initialize() {
   const stream = new Blob([raw])
     .stream()
     .pipeThrough(new DecompressionStream("gzip"));
-  return createMatcher(await new Response(stream).json());
+  return createRecognizer(await new Response(stream).json());
 }
-const ready = initialize();
-self.onmessage = async ({ data: { ticket, row } }) => {
+let ready;
+self.onmessage = async ({ data: { ticket, row, text } }) => {
   try {
-    const lookup = await ready;
-    self.postMessage({ ticket, candidates: lookup(row) });
+    const lookup = await (ready ??= initialize().catch((error) => {
+      ready = null;
+      throw error;
+    }));
+    const result = lookup(row, text);
+    if (text && !result.conflict && !result.multiple && !result.needsYear)
+      result.printed = printedListing(row, text, price);
+    if (
+      !text &&
+      !result.candidates.length &&
+      !result.needsYear &&
+      !result.conflict
+    )
+      result.related = relatedLabels(__LABEL_INDEX__, row);
+    self.postMessage({ ticket, ...result, listing: price(row) });
   } catch {
     self.postMessage({ ticket, unavailable: true });
   }

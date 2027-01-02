@@ -20,6 +20,7 @@ for (const file of [
   "app.js",
   "gift-sw.js",
   "gift-labels.js",
+  "bottle-vision.js",
 ])
   symlinkSync(resolve(file), join(cwd, file));
 const config = {

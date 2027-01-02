@@ -17,12 +17,21 @@ const cases = readFileSync("COVERAGE.md", "utf8")
   .map((row) => row.split("|").map((c) => c.trim()))
   .filter((row) => /^\d{12}$/.test(row[2]));
 if (cases.length !== 40) throw Error("Expected 40 public test products");
-if (process.argv.includes("--holdout")) {
-  const sample = JSON.parse(readFileSync("docs/holdout.json"));
+if (
+  process.argv.includes("--holdout") ||
+  process.argv.includes("--recognition")
+) {
+  const sample = JSON.parse(
+    readFileSync(
+      process.argv.includes("--recognition")
+        ? "docs/recognition-sample.json"
+        : "docs/holdout.json",
+    ),
+  );
   cases.splice(
     0,
     cases.length,
-    ...sample.map((x) => [null, x.name, x.barcode]),
+    ...sample.filter((x) => x.barcode).map((x) => [null, x.name, x.barcode]),
   );
 }
 const schedule = new Map();
@@ -115,6 +124,8 @@ for (const [, name, code] of cases) {
   }
   const prices = await read(priceURL(code));
   if (!prices) throw Error("Price endpoint missing");
-  report.usdObservations = observations(prices, code).length;
+  const checked = observations(prices, code);
+  report.usdObservations = checked.length;
+  report.kinds = checked.map(({ kind, date }) => ({ kind, date }));
   console.log(JSON.stringify(report));
 }

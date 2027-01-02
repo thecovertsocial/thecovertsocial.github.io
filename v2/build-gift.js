@@ -11,13 +11,16 @@ import {
 import { createHash } from "node:crypto";
 import { PNG } from "pngjs";
 import { stagingConfig } from "./gift-config.js";
+import { gunzipSync } from "node:zlib";
+import { verifyFeeds } from "./intelligence/feeds.js";
 import { verifyCatalog } from "./intelligence/research.js";
 const mode = process.argv.slice(2);
 if (
   mode.length > 1 ||
-  (mode.length && !["--pages", "--staging"].includes(mode[0]))
+  (mode.length && !["--pages", "--staging", "--lab"].includes(mode[0]))
 )
   throw Error("Select exactly one gift target.");
+const lab = mode[0] === "--lab";
 const staging = mode[0] === "--staging";
 const pages = mode[0] === "--pages";
 if (pages && process.env.GIFT_WEB_CONFIG !== undefined)
@@ -40,15 +43,22 @@ const config = pages
     ? webConfig()
     : null;
 const root = mkdtempSync(".gift-build-"),
-  target = pages ? "pages-dist" : staging ? "gift-staging" : "gift-dist";
-const name = pages ? "pages" : staging ? "staging" : "emulator";
-const project = config?.projectId || "demo-covert-gift";
+  target = lab
+    ? "lab-dist"
+    : pages
+      ? "pages-dist"
+      : staging
+        ? "gift-staging"
+        : "gift-dist";
+const name = lab ? "lab" : pages ? "pages" : staging ? "staging" : "emulator";
+const project = lab ? "scan-lab" : config?.projectId || "demo-covert-gift";
 const path = (f) => root + "/" + f;
 const write = (f, val) => writeFileSync(path(f), val);
 const copy = (source, file) => copyFileSync(source, path(file));
 if (staging) write("firebase-web.json", JSON.stringify(config));
-const backend =
-  staging || pages
+const backend = lab
+  ? ""
+  : staging || pages
     ? "https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com"
     : "http://127.0.0.1:8398 http://127.0.0.1:9298";
 // Restrict browser traffic even on a bare static server. Images are local,
@@ -135,8 +145,31 @@ for (const [out, source] of Object.entries({
 }))
   copy("node_modules/" + source, out);
 write("catalog.bin", verifyCatalog());
+// Large vision assets load on the first online label scan. The base
+// install retains its offline Tesseract path without a 22 MB download.
+const models = "node_modules/paddle-ocr-onnx-models/";
+copy(models + "models/en_PP-OCRv3_det_infer.onnx", "vision-det.bin");
+copy(models + "models/en_PP-OCRv4_rec.onnx", "vision-rec.bin");
+copy(
+  "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+  "vision-runtime.wasm",
+);
+write(
+  "vision-notices.txt",
+  [
+    "PaddleOCR via RapidOCR and paddle-ocr-onnx-models. English detection v3 and recognition v4. Unmodified ONNX weights. English character table from PaddlePaddle/PaddleOCR.",
+    readFileSync(models + "LICENSE", "utf8"),
+    "ONNX Runtime Web",
+    readFileSync(new URL("./docs/onnx-license.txt", import.meta.url), "utf8"),
+  ].join("\n"),
+);
+
 await build({
-  entryPoints: { app: "app.js", "gift-labels": "gift-labels.js" },
+  entryPoints: {
+    "bottle-vision": "bottle-vision.js",
+    app: "app.js",
+    "gift-labels": "gift-labels.js",
+  },
   bundle: true,
   outdir: root,
   format: "esm",
@@ -145,6 +178,19 @@ await build({
   splitting: true,
   chunkNames: "module-[hash]",
   define: {
+    __BRANDS__: JSON.stringify([
+      ...new Set(
+        JSON.parse(gunzipSync(verifyCatalog()))
+          .map((row) => row.brand)
+          .filter(Boolean),
+      ),
+    ]),
+    __LABEL_INDEX__: JSON.stringify(
+      JSON.parse(gunzipSync(verifyFeeds())).labels,
+    ),
+    __PRICE_INDEX__: JSON.stringify(
+      JSON.parse(gunzipSync(verifyFeeds())).prices,
+    ),
     __GIFT_MODE__: JSON.stringify(name),
     __FIREBASE__: "true",
     __GIFT_PROJECT__: JSON.stringify(project),
@@ -159,7 +205,8 @@ const files = [
     .map((f) => "./" + f),
 ];
 if (pages) write(".nojekyll", "");
-const worker = readFileSync("gift-sw.js", "utf8");
+const worker =
+  "const privateLab=" + lab + ";\n" + readFileSync("gift-sw.js", "utf8");
 const hash = createHash("sha256").update(worker);
 for (const file of files.slice(1))
   hash.update(file).update(readFileSync(path(file)));

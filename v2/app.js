@@ -1,3 +1,31 @@
+import {
+  archive,
+  readArchive,
+  bytesOf,
+  deviceLimit,
+  media,
+  pack,
+  unpack,
+} from "./archive.js";
+import offCodes from "./docs/off-codes.json";
+import { shelfMatch } from "./shelf-search.js";
+import { mergeReadings } from "./view-evidence.js";
+import {
+  roles,
+  views,
+  withViews,
+  nextView,
+  compress,
+  scanImages,
+  workbook,
+  unpackPhotos,
+} from "./bottle-photos.js";
+import { editorControls, settingsSearch, picker } from "./mobile-ui.js";
+import { mountMarket } from "./gift-market.js";
+import { createRefresh, compatiblePhoto } from "./intelligence/refresh.js";
+import { readBottle } from "./vision-reader.js";
+import { labelCorrections } from "./label-facts.js";
+import { labelFocus } from "./label-focus.js";
 import { attachCatalog } from "./gift-editor.js";
 import { intelligenceUI, attribution } from "./intelligence/ui.js";
 import { bottleArt } from "./illustration.js";
@@ -25,6 +53,7 @@ import {
   X,
   Eye,
   EyeOff,
+  ScanLine,
   ScanBarcode,
   Camera,
   Share2,
@@ -34,6 +63,7 @@ import {
   ArrowRight,
   Bookmark,
   Download,
+  Image as PhotoIcon,
   createElement,
 } from "lucide";
 import { get, set, del, update } from "idb-keyval";
@@ -70,6 +100,8 @@ const opts = (values, v) =>
     .join("");
 const select = (k, label, vs, v) =>
   `<label>${label}<select name="${k}">${opts(vs, v)}</select></label>`;
+const segments = (key, label, choices, value) =>
+  `<fieldset class="segments"><legend>${esc(label)}</legend>${choices.map((c) => `<label><input type="radio" name="${key}" value="${esc(c)}" ${c === (choices.includes(value) ? value : choices[0]) ? "checked" : ""}><span>${esc(c || "None")}</span></label>`).join("")}</fieldset>`;
 const submit = (s) =>
   `<button class="primary" type="submit">${s} ${icon(ArrowRight)}</button>`;
 const money = (n) =>
@@ -80,6 +112,12 @@ const money = (n) =>
   });
 const brand = `<div class="brand"><span>${icon(Wine)}</span>Covert Social</div>`;
 const gift = !!__GIFT_MODE__;
+const lab = __GIFT_MODE__ === "lab";
+const research = createRefresh({
+  lookup,
+  history: (code) => openPrices.history(code),
+});
+
 let legacyNotice = false;
 const namespace = gift
   ? __GIFT_PROJECT__
@@ -138,20 +176,23 @@ function show(title, html) {
 }
 async function api(path, body = {}) {
   if (__FIREBASE__) {
-    const adapter = __GIFT_MODE__
-      ? await import("./firebase-gift.js").catch(() => {
-          throw Object.assign(
-            Error(
-              __GIFT_MODE__ === "pages"
-                ? "Vault unavailable."
-                : "Staging setup unavailable.",
-            ),
-            {
-              status: 503,
-            },
-          );
-        })
-      : await import("./firebase-demo.js");
+    const adapter =
+      __GIFT_MODE__ === "lab"
+        ? await import("./scan-lab.js")
+        : __GIFT_MODE__
+          ? await import("./firebase-gift.js").catch(() => {
+              throw Object.assign(
+                Error(
+                  __GIFT_MODE__ === "pages"
+                    ? "Vault unavailable."
+                    : "Staging setup unavailable.",
+                ),
+                {
+                  status: 503,
+                },
+              );
+            })
+          : await import("./firebase-demo.js");
     return adapter.request(path, {
       ...body,
       actor: state.me,
@@ -222,13 +263,18 @@ function conflictDialog() {
               "<p>" +
               esc(labels[k] || k) +
               " · " +
-              (k === "photo" && record.photo
-                ? art(record)
-                : esc(
-                    typeof record[k] === "object"
-                      ? JSON.stringify(record[k])
-                      : (record[k] ?? "—"),
-                  )) +
+              (k === "extraPhotos"
+                ? views(record)
+                    .slice(1)
+                    .map((v) => art(v))
+                    .join("")
+                : k === "photo" && record.photo
+                  ? art(record)
+                  : esc(
+                      typeof record[k] === "object"
+                        ? JSON.stringify(record[k])
+                        : (record[k] ?? "—"),
+                    )) +
               "</p>",
           )
           .join("")
@@ -303,7 +349,15 @@ async function load(owner, auto = false) {
       auto && !prior.pending && prior.owner === owner ? prior.rev : undefined,
   });
   if (auto && (busy || modal.open || prior !== state)) return;
+  if (lab && prior.me && !prior.device && next.device) {
+    if (auto) return;
+    throw Error(
+      "A device collection exists in another tab. Back up this tab before reloading.",
+    );
+  }
   if (prior.me && prior.me !== next.me) return location.reload();
+  if (lab && prior.device && !next.device)
+    throw Error("Device copy removed. Back up this tab before reloading.");
   if (!next.rows) next.rows = prior.rows;
   const copy =
     next.owner === next.me
@@ -347,7 +401,9 @@ async function load(owner, auto = false) {
   if (
     auto &&
     (prior.rev === next.rev ||
-      (__FIREBASE__ && canonical(prior.rows) === canonical(next.rows))) &&
+      (__FIREBASE__ &&
+        !lab &&
+        canonical(prior.rows) === canonical(next.rows))) &&
     !offline &&
     JSON.stringify(prior.intel) === JSON.stringify(next.intel) &&
     JSON.stringify(prior.links) === JSON.stringify(next.links) &&
@@ -432,13 +488,21 @@ function isNetwork(e) {
   );
 }
 async function save(rows) {
+  if (lab) rows = rows.map(pack);
   if (gift && rows.some((row) => !row.brand?.trim()))
     throw Error(
       "Add a brand for each bottle to keep your collection compatible.",
     );
-  if (!validInventory(rows) || new Blob([JSON.stringify(rows)]).size > 31000000)
+  if (
+    !validInventory(rows) ||
+    (lab
+      ? bytesOf(rows) > deviceLimit
+      : new Blob([JSON.stringify(rows)]).size > 31000000)
+  )
     throw Error(
-      "Check record IDs, names, brands, quantities, amounts, photos and the 31 MB limit.",
+      "Check record IDs, names, brands, quantities, amounts, photos and the " +
+        (lab ? "1.9 GB" : "31 MB") +
+        " limit.",
     );
   const pending = {
     ...state,
@@ -458,7 +522,11 @@ async function save(rows) {
     render();
     toast("Saved on this device. Reconnect to sync.");
   };
-  if (offline || state.pending) return stage();
+  // A modal deliberately defers background refresh. After a reconnect,
+  // attempt the ordinary conflict-checked transaction without replacing the
+  // open draft. Pending local edits must still reconcile against their base.
+  if (state.pending || (offline && !lab && (!gift || !navigator.onLine)))
+    return stage();
   try {
     const result = await api("save", {
       owner: state.owner,
@@ -466,8 +534,10 @@ async function save(rows) {
       rows,
       base: state.rows,
     });
+    if (gift) offline = false;
     state = { ...state, rows, rev: result.rev, intel: result.intel };
   } catch (e) {
+    if (lab) throw e;
     if (isNetwork(e)) return stage();
     if (e.status !== 409) throw e;
     if (trusted()) await cache(pending);
@@ -478,7 +548,13 @@ async function save(rows) {
   }
   close();
   render();
-  toast("Collection saved");
+  toast(
+    lab
+      ? state.device
+        ? "Saved on this device"
+        : "Saved in this tab"
+      : "Collection saved",
+  );
   try {
     await cache();
   } catch {
@@ -545,17 +621,18 @@ const art = (x) =>
 const nav = [
   ["Collection", Library],
   ["Wishlist", Bookmark],
-  ["Add bottle", Plus],
+  ["Add bottle", ScanLine],
   ["Insights", ChartNoAxesColumn],
   ["Settings", Settings],
 ];
 function render() {
+  coverObserver?.disconnect();
   const a = active(),
     mine = state.me === state.owner;
   const navHTML = guest
     ? ""
-    : `<nav>${nav.map(([p, i]) => btn(p, p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
-  app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
+    : `<nav>${nav.map(([p, i]) => btn(p, p === "Add bottle" ? "Scan & add" : p, i, p === page ? "selected" : p === "Add bottle" ? "primary" : "")).join("")}</nav>`;
+  app.innerHTML = `${__FIREBASE__ && __GIFT_MODE__ !== "pages" ? "<small>" + (lab ? (state.device ? "2.1 preview 12 · on this device only" : "2.1 preview 12 · temporary · reload to reset") : (__GIFT_MODE__ === "staging" ? "Staging" : "Local emulators") + " · synthetic data only") + "</small>" : ""}<header class="top">${brand}${navHTML}${guest ? "<small>GUEST ACCESS</small>" : lab ? btn("refresh", "Refresh collection", RefreshCw, "", true) : btn("refresh", offline ? "Reconnect" : "Sync", RefreshCw, "", !offline)}</header>
  ${review || state.pending || offline ? `<div role="status" class="syncState">${offline ? "Offline · " : ""}${review ? "Changes need review" : state.pending ? "Edits saved locally · awaiting sync" : trusted() ? "Editing on this device" : "Read only"} ${btn("refresh", review ? "Review" : "Sync now", RefreshCw)}</div>` : ""}
  ${!guest && !mine ? `<p>Managing ${esc(state.owner)}</p>` : ""}
  ${gift && !guest && !offline && legacyNotice ? (legacyNotice === "unknown" ? '<p role="alert">Unable to check Version 1.3 storage. Keep this device’s data and try again.</p>' : legacyNote("legacy")) : ""}
@@ -597,9 +674,42 @@ function render() {
          .join("")}</div>`
      : ""
  }
- <div id="results"></div>${guest ? ci.attribution : ""}`
+ <div id="spiritBar" class="spiritBar" role="group" aria-label="Filter by spirit"></div><div id="results"></div>${guest ? ci.attribution : ""}`
  }</section>`;
+  if (page === "Settings") settingsSearch(app);
   if ($("#results")) {
+    const bar = $("#spiritBar");
+    const spirits = [
+      ...new Set([
+        "All spirits",
+        ...state.rows.map((x) => x.category).filter(Boolean),
+        category,
+      ]),
+    ];
+    if (spirits.length > 1)
+      for (const name of spirits) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = name;
+        button.setAttribute("aria-pressed", String(category === name));
+        button.onclick = () => {
+          category = name;
+          for (const other of bar.children)
+            other.setAttribute("aria-pressed", String(other === button));
+          document
+            .querySelector('[data-act="filter"]')
+            .classList.toggle(
+              "selected",
+              !!(category !== "All spirits" || min || locationFilter),
+            );
+          results();
+        };
+        bar.append(button);
+      }
+    const activeSpirit = bar.querySelector("[aria-pressed=true]");
+    if (activeSpirit)
+      bar.scrollLeft = activeSpirit.offsetLeft - bar.offsetLeft - 5;
+
     $("#search").oninput = (e) => {
       query = e.target.value;
       results();
@@ -607,7 +717,37 @@ function render() {
     results();
   }
 }
-function results() {
+let filtered = [];
+let coverObserver;
+function observeCovers() {
+  coverObserver?.disconnect();
+  const images = document.querySelectorAll("#results [data-cover]");
+  if (!images.length) return;
+  const bind = async (img) => {
+    const row = state.rows[Number(img.dataset.cover)];
+    try {
+      const full = await unpack(row);
+      if (img.isConnected) img.src = full.photo;
+    } catch {
+      if (img.isConnected) img.alt = "Photo unavailable";
+    }
+  };
+  if (!globalThis.IntersectionObserver) return images.forEach(bind);
+  coverObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          coverObserver.unobserve(entry.target);
+          bind(entry.target);
+        }
+      }
+    },
+    { rootMargin: "250px" },
+  );
+  images.forEach((img) => coverObserver.observe(img));
+}
+function results(limit = 36) {
+  const matchQuery = shelfMatch(query);
   const rows = state.rows
     .map((x, i) => ({ ...x, i }))
     .filter(
@@ -624,21 +764,7 @@ function results() {
         (category === "All spirits" || x.category === category) &&
         (!min || +x.value >= +min) &&
         normalize(x.location).includes(normalize(locationFilter)) &&
-        normalize(
-          [
-            x.name,
-            x.brand,
-            x.region,
-            x.type,
-            x.country,
-            x.category,
-            x.barcode,
-            x.distillery,
-            x.edition,
-            x.notes,
-            x.custom,
-          ].join(" "),
-        ).includes(normalize(query)),
+        matchQuery(state.rows[x.i]),
     );
   rows.sort((a, b) =>
     order === "Name"
@@ -649,11 +775,21 @@ function results() {
           ? (+b.rating || 0) - (+a.rating || 0)
           : b.i - a.i,
   );
+  filtered = rows.map((x) => x.i);
   $("#results").innerHTML =
-    `<div class="row"><p>${rows.length} ${rows.length === 1 ? "selection" : "selections"} · ${esc(order)}</p>${guest ? "" : btn("random", "Surprise me", Shuffle, "link")}</div>` +
+    `<div class="row"><p role="status">${rows.length} ${rows.length === 1 ? "selection" : "selections"} · ${esc(order)}</p>${guest ? "" : btn("random", "Surprise me", Shuffle, "link")}</div>` +
     (rows.length
-      ? `<div class="cards ${prefs.list ? "list" : ""}">${rows.map((x) => `<article><button data-act="view:${x.i}">${art(x)}<span class="info"><small>${esc(x.category || x.brand || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`).join("")}</div>`
+      ? `<div class="cards ${prefs.list ? "list" : ""}">${rows
+          .slice(0, limit)
+          .map(
+            (x) =>
+              `<article><button data-act="view:${x.i}">${lab && x[media] ? `<img data-cover="${x.i}" alt="">` : art(x)}<span class="info"><small>${esc(x.category || x.brand || "Spirit")}</small><b>${esc(x.name)}</b><span>${esc([x.status, x.qty != null ? "× " + x.qty : "", x.abv ? x.abv + "%" : ""].filter(Boolean).join(" · "))}</span><em>${!prefs.hideValue && x.value ? money(x.value) : ""} ${x.rating ? "★ " + esc(x.rating) : ""}</em></span></button>${guest ? "" : btn("fav:" + x.i, x.favorite ? "Unfavorite" : "Favorite", Heart, x.favorite ? "liked" : "heart", true)}</article>`,
+          )
+          .join(
+            "",
+          )}</div>${rows.length > limit ? btn("moreRows:" + limit, "Show more · " + (rows.length - limit) + " remaining", null, "moreRows") : ""}`
       : `<div class="empty">${icon(Wine)}<h2>${state.rows.length ? "No matches" : "Your shelf awaits"}</h2><p>${state.rows.length ? "Try another search or filter." : guest ? "No bottles on display." : "Start with a label, a barcode or a name."}</p>${guest ? "" : btn(state.rows.length ? "clear" : "Add bottle", state.rows.length ? "Clear filters" : "Add your first bottle", Plus, "primary")}</div>`);
+  if (lab) observeCovers();
 }
 function insights(a) {
   const priced = (x, k) => x[k] != null && x[k] !== "";
@@ -761,8 +897,8 @@ const input = (k) =>
         ? 'maxlength="180" placeholder="From label or catalog"'
         : 'maxlength="180" placeholder="Optional"',
       name: 'required maxlength="180"',
-      status: 'required list="statuses"',
-      category: 'list="types"',
+      status: "required",
+
       barcode: 'inputmode="numeric"',
       abv: 'min="0" max="100" step="any"',
       qty: 'min="0" max="99999" required',
@@ -771,10 +907,12 @@ const input = (k) =>
     }[k] || 'min="0" step="any"',
   );
 const fields = (keys) => keys.split(" ").map(input).join("");
+let stagedPhoto;
 let scanRequest = 0,
   matches = [],
   references = [];
 function edit(x) {
+  stagedPhoto = null;
   draft = x || {
     id: crypto.randomUUID(),
     qty: 1,
@@ -783,24 +921,100 @@ function edit(x) {
   show(
     x && state.rows.some((r) => r.id === x.id) ? "Edit bottle" : "Add bottle",
     `<form id="editor">
- <div class="actions capture">${btn("camera", "Scan barcode", ScanBarcode)}<label class="file">${icon(Camera)} Camera<input hidden type="file" accept="image/*" capture="environment" id="camera"></label><label class="file">Photo library<input hidden type="file" accept="image/*" id="photo"></label></div>
- <div id="preview"></div><div class="pair">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Labels are read on this device. Search by name or barcode offline. Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
+ <div id="nextView" class="photoRoles" role="group" aria-label="Next photo"></div>
+ <div class="capture">
+ <label class="file primary">${icon(Camera)} Camera<input type="file" accept="image/*" capture="environment" id="camera"></label>
+ <label class="file">${icon(PhotoIcon)} Photo library<input type="file" accept="image/*" id="photo" multiple></label>
+ ${btn("camera", "Scan barcode", ScanBarcode)}
+ <button type="button" class="manual">${icon(Plus)} Enter name</button></div>
+ <p class="scan-note">${lab ? "Choose Cloudflare AI or scan offline. Select up to 3 views of one bottle. Nothing uploads automatically." : "Label reading stays on this device." + (gift ? " First use downloads the reader." : "")}</p>
+ <div id="preview"></div>
  ${input("name")}${gift ? '<div id="label-help" class="label-help" aria-live="polite"></div>' : ""}${!gift && !x ? '<p class="ci-hint">A name is enough. Covert Intelligence checks for missing details after you save.</p>' : ""}<div id="matches"></div>
- <div class="pair">${fields("brand category status qty")}</div>
- <datalist id="types">${opts(types)}</datalist><datalist id="statuses">${opts([...statuses, ...state.rows.map((x) => x.status)])}</datalist>
+ <div class="coreFields">${fields("brand category status qty")}</div>
+ <div class="pair codeRow">${input("barcode")}${btn("lookup", "Look up code", Search)}</div><p>Look up code sends only the barcode to Open Food Facts for details and a photo.</p>
  <details><summary>Spirit & release</summary><div class="pair">${fields("type distillery age year proof abv size edition country region")}</div>${input("mashBill")}${input("source")}</details>
- <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${select("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><section class="priceSearch"><h3>Price references</h3>
+ <details><summary>Purchase & valuation</summary><div class="pair">${fields("price date value valueSource")}${segments("confidence", "Confidence", ["Personal", "Low", "Medium", "High"], draft.confidence)}</div><p>Amounts per bottle in USD. Changes to your estimate are recorded automatically.</p><section class="priceSearch"><h3>Price references</h3>
  <p>Check Open Prices sends just the barcode. Review dated USD observations before adding one to history. Your estimate stays unchanged.</p>
  ${btn("prices", "Check Open Prices", Search)}
- <div id="quotes" aria-live="polite"></div></section><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
- <details><summary>Organization & notes</summary>${select("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
- <footer>${x ? "" : '<label class="check"><input type="checkbox" id="batch">Scan another after saving</label>'}${submit("Save bottle")}</footer></form>`,
+ <div id="quotes" aria-live="polite"></div>${gift ? '<div id="listing" aria-live="polite"></div>' : ""}</section><h3>Add a price observation</h3>${select("kind", "Price type", priceKinds.slice(1))}<div class="pair">${field("amount", "Amount ($)", "", "number", 'min="0" step=".01"')}${field("when", "Observed on", new Date().toISOString().slice(0, 10), "date")}</div>${field("origin", "Price source")}</details>
+ <details><summary>Organization & notes</summary>${segments("rating", "Personal rating", ["", "1", "2", "3", "4", "5"], String(draft.rating || ""))}${fields("location tasting")}<label>Personal notes<textarea name="notes">${esc(draft.notes)}</textarea></label><label>Custom fields<textarea name="custom" placeholder="Shelf: A3">${esc(draft.custom)}</textarea></label></details>
+ ${x ? "" : '<label class="check"><input type="checkbox" id="batch">Scan another after saving</label>'}<footer>${submit("Save bottle")}</footer></form>`,
   );
+  selectedPhoto = 0;
   preview();
   $("#editor").elements.namedItem("name").oninput = (e) =>
     suggest(e.target.value);
   const form = $("#editor");
-  if (__GIFT_MODE__) attachCatalog(form, !x, () => showPrices(form));
+  if (
+    x &&
+    /^whisk(e)?y$/i.test(x.category) &&
+    /\belmer\s+t\.?\s+lee\b/i.test(x.name)
+  ) {
+    const fix = document.createElement("button");
+    fix.type = "button";
+    fix.textContent = "Use Bourbon for Elmer T. Lee";
+    fix.onclick = () => {
+      form.elements.category.value = "Bourbon";
+      fix.remove();
+    };
+    form.elements.category.parentNode.after(fix);
+  }
+  const choices = [...state.rows, ...reference, ...references];
+  editorControls(
+    form,
+    [...choices.map((r) => r.brand), ...(__GIFT_MODE__ ? __BRANDS__ : [])],
+    [...types, ...choices.map((r) => r.category)],
+    [...statuses, ...state.rows.map((r) => r.status)],
+  );
+  let scanPanel;
+  if (__GIFT_MODE__) {
+    attachCatalog(form, !x, () => showPrices(form));
+    form.addEventListener("gift:local-code", (e) => {
+      suggest(e.detail);
+      if (!matches.length && !$("#label-help").textContent)
+        $("#label-help").textContent =
+          "Code saved to draft. No local listing. Check the name or try Review photo.";
+      showPrices(form);
+    });
+    if (__GIFT_MODE__ === "lab")
+      scanPanel = import("./scan-lab.js")
+        .then(({ practice }) => practice(form))
+        .catch(() => null);
+    form.addEventListener("gift:catalog-error", () => signal("catalog"));
+    form.addEventListener("gift:lookup", (e) =>
+      identify(e.detail, true).catch((err) => toast(err.message)),
+    );
+  }
+  form.addEventListener("input", () => verifyDraftPhoto(form));
+  form.addEventListener("gift:barcode", () => verifyDraftPhoto(form));
+  let capture = 0;
+  form.reviewPhotos = async () => {
+    const ticket = ++capture;
+    const snapshot = draft;
+    const items = views(snapshot);
+    const panel = await scanPanel;
+    if (!items.length || !form.isConnected || ticket !== capture) return;
+    const crop = panel ? await scanImages(items) : null;
+    if (ticket !== capture || !form.isConnected || snapshot !== draft) return;
+    form.dispatchEvent(new Event("gift:photo"));
+    $("#matches").replaceChildren();
+    if (panel && crop)
+      panel(null, (text, png) => readLabel(false, png, text), {
+        crop,
+        items: items.length > 1 ? items : null,
+      });
+    else {
+      const parts = [];
+      for (const entry of items) {
+        parts.push(
+          await (gift ? readBottle(entry.photo) : recognize(entry.photo)),
+        );
+        if (ticket !== capture || !form.isConnected || snapshot !== draft)
+          return;
+      }
+      await readLabel(false, undefined, mergeReadings(parts));
+    }
+  };
   form.elements.barcode.oninput = (e) => {
     suggest(e.target.value);
     showPrices(form);
@@ -813,33 +1027,117 @@ function edit(x) {
   showPrices(form);
   for (const id of ["camera", "photo"])
     $("#" + id).onchange = async (e) => {
+      const files = Array.from(e.target.files);
+      if (!files.length) return;
+      e.target.value = "";
+      const prior = views(draft);
+      if (files.length + prior.length > 3)
+        return toast(
+          "Choose up to " + (3 - prior.length) + " more photos of this bottle.",
+        );
+      if (form.dataset.preparing)
+        return toast("Wait for the current photo to load.");
+      const ticket = ++capture,
+        before = draft;
+      const role = form.querySelector(
+        "#nextView [aria-pressed=true]",
+      ).textContent;
+      form.dataset.preparing = "yes";
+      const note = form.querySelector(".scan-note");
+      const message = note.textContent;
+      form.dispatchEvent(new Event("gift:photo"));
       try {
-        const image = await createImageBitmap(e.target.files[0]),
-          scale = Math.min(1, 1100 / Math.max(image.width, image.height)),
-          c = document.createElement("canvas");
-        c.width = image.width * scale;
-        c.height = image.height * scale;
-        c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
-        image.close();
-        if (!form.isConnected) return;
+        const items = [...prior];
+        let c;
+        for (const file of files) {
+          note.textContent =
+            "Preparing photo " +
+            (items.length + 1) +
+            " of " +
+            (prior.length + files.length) +
+            "…";
+          const image = await createImageBitmap(file);
+          try {
+            if (!form.isConnected || ticket !== capture || draft !== before)
+              return;
+            const scale = Math.min(
+              1,
+              1440 / Math.max(image.width, image.height),
+            );
+            c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(image.width * scale));
+            c.height = Math.max(1, Math.round(image.height * scale));
+            c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
+          } finally {
+            image.close();
+          }
+          const photo = compress(
+            c,
+            790000 - items.reduce((n, v) => n + v.photo.length, 0),
+          );
+          items.push({
+            role: items.length === prior.length ? role : nextView(items),
+            photo,
+            credit: "",
+          });
+        }
         stream?.stop();
-        draft = {
-          ...draft,
-          photoCredit: "",
-          photo: c.toDataURL("image/jpeg", 0.79),
-        };
+        scanRequest++;
+        $("#matches").replaceChildren();
+        draft = withViews(draft, items);
+        selectedPhoto = items.length - 1;
+        note.textContent = message;
         preview();
+        if (items.length > 1) {
+          if (!x && (lab || files.length > 1)) await form.reviewPhotos();
+          else toast("Photo added. Save to keep it or review all photos.");
+          return;
+        }
+        const photo = draft.photo;
+        const active = () =>
+          form.isConnected && capture === ticket && draft.photo === photo;
+        if (scanPanel) {
+          const analyze = await scanPanel;
+          if (!active()) return;
+          if (analyze) {
+            analyze(
+              c,
+              (text, crop) => readLabel(false, crop, text),
+              null,
+              photo,
+            );
+            return;
+          }
+          form.querySelector(".scan-note").textContent =
+            "Live scanner unavailable. Reading offline only. Nothing sent.";
+        }
         try {
           const reader = await barcodeReader();
-          if (!form.isConnected) return;
+          if (!active()) return;
           const code = (await reader.decodeFromCanvas(c)).getText();
+          if (!active()) return;
           if (!validCode(code)) throw Error();
           await identify(code);
+          if (
+            gift &&
+            active() &&
+            !matches.length &&
+            !form.elements.namedItem("name").value
+          )
+            await readLabel();
         } catch {
-          await readLabel();
+          if (active()) await readLabel();
         }
-      } catch {
-        toast("Choose a supported photo.");
+      } catch (err) {
+        toast(
+          err.message?.startsWith("Photo too large")
+            ? err.message
+            : "Choose a supported photo.",
+        );
+      } finally {
+        if (note.textContent.startsWith("Preparing photo"))
+          note.textContent = message;
+        delete form.dataset.preparing;
       }
     };
 }
@@ -847,10 +1145,31 @@ async function barcodeReader() {
   const { BrowserMultiFormatReader } = await import("@zxing/browser");
   return new BrowserMultiFormatReader();
 }
+function verifyDraftPhoto(form) {
+  if (!stagedPhoto) return;
+  if (draft.photo !== stagedPhoto.photo) {
+    stagedPhoto = null;
+    return;
+  }
+  if (compatiblePhoto(Object.fromEntries(new FormData(form)), stagedPhoto))
+    return;
+  draft = withViews(draft, views(draft).slice(1));
+  stagedPhoto = null;
+  preview();
+}
 async function identify(code, external = false) {
   const form = $("#editor");
   if (!form) return;
   code = code.trim();
+  const prior = form.elements.barcode.value.trim();
+  if (
+    gift &&
+    prior &&
+    prior !== code &&
+    !sameCode(prior, code) &&
+    !confirm("The scanned barcode differs. Replace the entered code?")
+  )
+    return;
   form.elements.barcode.value = code;
   if (gift) form.dispatchEvent(new Event("gift:barcode"));
   showPrices(form);
@@ -877,6 +1196,21 @@ async function identify(code, external = false) {
     if (size && result.size && Number(size) !== Number(result.size))
       throw Error("Check the bottle size. It differs from the online listing.");
     suggest(code, result);
+    if (
+      gift &&
+      !draft.photo &&
+      form.dataset.photoRemoved !== "yes" &&
+      result.reviewedImage &&
+      compatiblePhoto(Object.fromEntries(new FormData(form)), result)
+    ) {
+      stagedPhoto = result;
+      draft = { ...draft, photo: result.photo, photoCredit: result.source };
+      preview();
+      $("#preview").insertAdjacentHTML(
+        "beforeend",
+        "<p>Catalog photo added to draft. Check the bottle before saving.</p>",
+      );
+    }
   } catch (e) {
     if (!current()) return;
     suggest(code);
@@ -894,16 +1228,93 @@ async function identify(code, external = false) {
     );
   }
 }
-async function readLabel() {
+async function readLabel(standard = false, crop, priorText) {
   const form = $("#editor"),
     photo = draft.photo;
   const zone = $("#matches");
   if (!photo) return;
+  const current = ++scanRequest;
   zone.innerHTML = '<p role="status">Reading label on this device…</p>';
   try {
-    const text = await recognize(photo);
-    if (!form.isConnected || draft.photo !== photo) return;
+    const text =
+      priorText ??
+      (gift
+        ? await readBottle(crop || photo, standard)
+        : await recognize(crop || photo));
+    if (!form.isConnected || draft.photo !== photo || current !== scanRequest)
+      return;
     const hints = labelHints(text);
+    if (__GIFT_MODE__) {
+      // Keep exact personal and imported references available alongside
+      // catalog review. Do not send any private rows into the worker.
+      const normalized = " " + normalize(text).trim() + " ";
+      const custom = [...state.rows, ...references].filter(
+        (r) =>
+          r.name &&
+          normalized.includes(" " + normalize(r.name).trim() + " ") &&
+          ["age", "abv", "proof", "size"].every(
+            (k) => !r[k] || !hints[k] || +r[k] === +hints[k],
+          ),
+      );
+      matches = suggestions(custom, text);
+      zone.innerHTML = `<details><summary>Review label text</summary><label>Correct the words read on this device<textarea id="label-text" maxlength="600">${esc(text)}</textarea></label><p></p><button type="button" id="rematch">Search corrected text</button><button type="button" id="retry-reader">Try standard reader</button></details>`;
+      if (matches.length)
+        zone.insertAdjacentHTML(
+          "beforeend",
+          matches
+            .map((m, i) => btn("pick:" + i, "Saved label · " + m.name, Plus))
+            .join(""),
+        );
+      const input = zone.querySelector("#label-text");
+      const corrections = document.createElement("div");
+      input.closest("label").after(corrections);
+      const showCorrections = () => {
+        corrections.replaceChildren();
+        const edits = labelCorrections(input.value);
+        const details = zone.querySelector("details");
+        if (edits.length) details.open = true;
+        for (const edit of edits) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent =
+            "If printed, change " + edit.original + " to " + edit.replacement;
+          button.onclick = () => {
+            input.value = edit.corrected;
+            showCorrections();
+            input.focus();
+          };
+          corrections.append(button);
+        }
+        zone.querySelector("details p").textContent = Object.entries(
+          labelHints(input.value),
+        )
+          .map(([k, v]) => labels[k] + " " + v)
+          .join(" · ");
+      };
+      input.oninput = showCorrections;
+      showCorrections();
+      $("#retry-reader").onclick = () => readLabel(true, crop);
+      $("#rematch").onclick = () => {
+        const corrected = $("#label-text").value.trim();
+        if (!corrected) return toast("Enter the brand and expression first.");
+        matches = [];
+        zone.querySelectorAll("[data-act]").forEach((b) => b.remove());
+        zone.querySelector("details").open = false;
+        zone.querySelector("details p").textContent = "";
+        form.dispatchEvent(
+          new CustomEvent("gift:label", { detail: corrected }),
+        );
+      };
+      if (!text.trim()) {
+        zone.insertAdjacentHTML(
+          "afterbegin",
+          "<p>Try a closer photo in even light, or type the name.</p>",
+        );
+        return;
+      }
+      form.dispatchEvent(new CustomEvent("gift:label", { detail: text }));
+      return;
+    }
     suggest(text);
     if (matches.length) matches = matches.map((m) => ({ ...hints, ...m }));
     if (!matches.length && Object.keys(hints).length) {
@@ -923,27 +1334,86 @@ async function readLabel() {
         "<p>No match. Type the brand and name, or try a closer photo.</p>",
       );
   } catch {
-    if (form.isConnected)
+    if (gift) signal("ocr");
+    if (form.isConnected && draft.photo === photo && current === scanRequest)
       zone.innerHTML =
         "<p>Unable to read this label. Enter a name or try a well-lit photo.</p>";
   }
 }
 
+let selectedPhoto = 0;
+function gallery(items, edit) {
+  return (
+    '<div class="photoStrip">' +
+    items
+      .map(
+        (v, i) =>
+          `<button type="button" data-act="${edit ? "selectPhoto" : "viewPhoto"}:${i}" aria-pressed="${i === (edit ? selectedPhoto : 0)}"><img src="${esc(v.photo)}" alt=""><span>${esc(v.role)}${!i ? " · Main" : ""}</span></button>`,
+      )
+      .join("") +
+    "</div>"
+  );
+}
 function preview() {
+  const items = views(draft);
+  selectedPhoto = Math.max(0, Math.min(selectedPhoto, items.length - 1));
+  const chosen = items[selectedPhoto];
+  $("#nextView").innerHTML =
+    items.length < 3
+      ? "<small>Next photo</small>" +
+        roles
+          .map(
+            (r) =>
+              `<button type="button" aria-pressed="${r === nextView(items)}" data-act="photoRole:${r}">${r}</button>`,
+          )
+          .join("")
+      : "<small>3 of 3 photos · Remove one to add another</small>";
+  for (const id of ["camera", "photo"])
+    $("#" + id).disabled = items.length >= 3;
+
   $("#preview").innerHTML = draft.photo
-    ? `<div class="row">${art(draft)}${btn("ocr", "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
+    ? `${gallery(items, true)}<details class="photoNames"><summary>Photo label · ${esc(chosen.role)}</summary><div class="photoRoles">${roles.map((r) => btn("viewRole:" + r, r, null, r === chosen.role ? "selected" : "")).join("")}</div></details><div class="photoTools">${items.length > 1 ? btn("reviewPhotos", "Review all photos", null, "primary") : lab ? btn("reviewPhotos", "Review photo") : ""}${selectedPhoto ? btn("mainPhoto", "Make main") : ""}${btn("ocr", lab ? "Read offline" : "Read label")}${btn("rotatePhoto", "Rotate photo", RotateCw, "", true)}${btn("removePhoto", "Remove", X, "", true)}</div>`
     : "";
+  if (__GIFT_MODE__ && draft.photo) {
+    labelFocus(
+      $("#preview"),
+      chosen.photo,
+      (crop) => {
+        const form = $("#editor");
+        form.dispatchEvent(new Event("gift:photo"));
+        if (lab && form.scanCrop) {
+          form.scanCrop(crop);
+          return;
+        }
+        readLabel(false, crop);
+        $("#matches").scrollIntoView({ block: "center" });
+      },
+      lab && $("#editor").scanCrop ? 650 : 1100,
+    );
+  }
 }
 function suggest(q, external) {
   scanRequest++;
+  const age = gift ? labelHints(q).age : null;
   const local = suggestions(
     [
       ...references.filter((row) => !row.shelf),
       ...state.rows,
       ...reference,
+      ...(lab && validCode(q)
+        ? offCodes.products
+            .filter((x) => sameCode(q, x.barcode))
+            .map((x) => ({
+              ...x,
+              source: "Open Food Facts · ODbL · community listing · verify",
+            }))
+        : []),
       ...references.filter((row) => row.shelf),
     ],
     q,
+  ).filter(
+    (item) =>
+      !age || Number(item.age || labelHints(item.name).age) === Number(age),
   );
   matches = external ? [...local, external] : local;
   $("#matches").innerHTML = matches.length
@@ -1003,7 +1473,7 @@ function showPrices(form, online = [], message = "") {
       .slice(0, 6)
       .map(
         (q, i) =>
-          `<div class="priceOption">${btn("usePrice:" + i, money(q.amount) + " · " + q.kind, Plus)}<span>${esc(q.date)} · ${esc(q.source)} · Low confidence</span></div>`,
+          `<div class="priceOption">${btn("usePrice:" + i, money(q.amount) + " · " + q.kind, Plus)}<span>${esc(q.date)} · USD · ${esc(q.source)} · Low confidence</span></div>`,
       )
       .join("");
 }
@@ -1094,28 +1564,86 @@ function history(x) {
   );
 }
 const detail = (x) =>
-  `<div class="detail">${art(x)}<dl>${Object.entries(labels)
+  `<div class="detail">${art(x)}<div class="specs">${[
+    ["category", "Spirit", ""],
+    ["proof", "Proof", ""],
+    ["abv", "ABV", "%"],
+    ["size", "Size", " mL"],
+  ]
+    .filter(([k]) => x[k] != null && x[k] !== "")
+    .map(
+      ([k, label, suffix]) =>
+        `<div><small>${label}</small><b>${esc(x[k])}${suffix}</b></div>`,
+    )
+    .join("")}</div><dl>${Object.entries(labels)
     .filter(
-      ([k]) => x[k] !== "" && x[k] != null && k !== "name" && k !== "favorite",
+      ([k]) =>
+        x[k] !== "" &&
+        x[k] != null &&
+        !["name", "favorite", "category", "proof", "abv", "size"].includes(k),
     )
     .map(([k, l]) => `<dt>${l}</dt><dd>${esc(x[k])}</dd>`)
     .join(
       "",
-    )}</dl>${x.photo && x.photoCredit ? `<p class="credit">${esc(x.photoCredit)}</p>` : ""}${history(x)}</div>`;
-function view(i) {
-  const x = state.rows[i];
+    )}</dl>${guest && x.photo && x.photoCredit ? `<p class="credit">${esc(x.photoCredit)}</p>` : ""}${history(x)}</div>`;
+async function view(i) {
+  const row = state.rows[i];
+  const x = lab ? await unpack(row) : row;
+  if (state.rows[i] !== row) return;
   show(
     x.name,
-    `${guest ? "" : `<div class="actions">${btn("edit:" + i, "Edit", null, "primary")}${btn("increase:" + i, inStock(x) ? "+1" : x.status === "Wishlist" ? "Acquire" : "Restock")}${inStock(x) ? btn("decrease:" + i, "−1") : ""}${btn("toggle:" + i, comp.includes(x.id) ? "Unpin" : "Compare")}</div>`}${canResearch() ? ci.link(i) : ""}${detail(x)}${guest ? "" : btn("delete:" + i, "Delete bottle", X, "danger")}`,
+    `${guest ? "" : `<div class="actions">${btn("edit:" + i, "Edit", null, "primary")}${btn("increase:" + i, inStock(x) ? "+1" : x.status === "Wishlist" ? "Acquire" : "Restock")}${inStock(x) ? btn("decrease:" + i, "−1") : ""}${btn("toggle:" + i, comp.includes(x.id) ? "Unpin" : "Compare")}</div>`}${canResearch() ? ci.link(i) : ""}${detail(x)}${gift && !guest ? '<section id="market"></section>' : ""}${guest ? "" : btn("delete:" + i, "Delete bottle", X, "danger")}`,
   );
+  if (!guest && x.photo) {
+    const image = $(".detail > img");
+    image.outerHTML = `<section id="gallery" data-row="${i}"><img class="fullPhoto" alt="${esc(x.photoRole || "Front")}" src="${esc(x.photo)}">${gallery(views(x), false)}<p class="credit">${esc(x.photoCredit || "")}</p></section>`;
+  }
+  if (__GIFT_MODE__ && !guest) {
+    const root = $("#market");
+    const info = research.read(state.me, x);
+    mountMarket(root, x, info, undefined, prefs.hideValue ? [] : state.rows);
+    if (__GIFT_MODE__ === "lab" && x.id === "practice")
+      import("./scan-lab.js").then(({ examples }) => {
+        if (root?.isConnected) {
+          root.replaceChildren();
+          mountMarket(root, x, info, examples(x));
+        }
+      });
+    if (!x.photo && compatiblePhoto(x, info?.item)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Review catalog photo";
+      b.onclick = () => {
+        edit(x);
+        suggest(x.barcode, info.item);
+      };
+      root.before(b);
+    }
+  }
 }
 function settings() {
   const mine = state.owner === state.me;
-  return `<h1>Settings</h1><div class="panels"><section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}${select("mode", "Appearance", themes, prefs.mode)}
- ${btn("values", prefs.hideValue ? "Show card values" : "Hide card values")}</section>
+  const start = `<h1>Settings</h1><label class="search settingsSearch">${icon(Search)}<input type="search" id="settings-search" aria-label="Find a setting" placeholder="Find a setting"></label><div class="panels"><section><h2>Display</h2>${segments("mode", "Appearance", themes, prefs.mode || "System")}<button type="button" class="valueSwitch" role="switch" aria-label="Hide card values" aria-checked="${!!prefs.hideValue}" data-act="values">Hide card values <span>${prefs.hideValue ? "On" : "Off"}</span></button></section>`;
+
+  if (lab)
+    navigator.storage
+      ?.estimate?.()
+      .then(({ quota, usage }) => {
+        const line = $("#diskBudget");
+        if (line && Number.isFinite(quota - usage))
+          line.textContent =
+            "Browser estimate · " +
+            (Math.max(0, quota - usage) / 1e9).toFixed(1) +
+            " GB free. Keep a private backup.";
+      })
+      .catch(() => {});
+  if (lab)
+    return `${start}<section><h2>Scan & privacy</h2><p>Camera and Photo library read labels on your device. Live Gemma sends the displayed views only with your permission. The private server can also receive the device text. Sample scans replay previous results. Barcode suggestions may use community listings from <a href="https://world.openfoodfacts.org/data" rel="noreferrer" target="_blank">Open Food Facts contributors · ODbL</a>. Check the size and expression.</p></section><section><h2>Device collection</h2><p>${state.device ? "Saved in this browser on this device. Clearing site data or browser eviction can erase it. Keep a private JSON backup." : "Test bottles stay in this tab. Reloading clears the collection unless you keep a copy on this device."}</p><p>${(bytesOf(state.rows) / 1000000).toFixed(1)} of 1,900 MB app limit · No cloud sync</p><p id="diskBudget">Available space depends on this browser.</p>${state.device ? btn("forgetLab", "Remove device copy") : btn("keepLab", "Keep on this device", null, "primary")}</section><section><h2>Private backup</h2><p>JSON preserves photos and history. Excel includes a photo sheet. Use JSON above 31 MB. Restore replaces this collection. Add new bottles imports only missing IDs from another device. Keep backup files private.</p><div class="actions">${btn("backup", "Backup JSON")}${btn("excel", "Export Excel")}<label class="file">Restore<input type="file" id="restore" accept=".xlsx,.json"></label><label class="file">Add new bottles<input type="file" id="mergeLab" accept=".json"></label></div></section><section><h2>Price references</h2><p>Sample Reserve uses fictional prices. Other bottles may have dated retail references. Check the source, date and size before using an estimate.</p></section></div>`;
+  return `${start}<section><h2>Account</h2><p>${esc(state.email || state.me)}</p>${btn("logout", "Sign out")} ${__FIREBASE__ ? "" : btn("recovery", "Recovery code")}${gift ? "" : select("vault", "Current vault", [state.me, ...state.owners], state.owner)}</section>
  ${gift ? '<section class="install"><h2>Keep Covert Social close</h2><p>On iPhone, open this site in Safari, tap Share, then Add to Home Screen. Choose Open as Web App if offered.</p><p>Enable offline access below only on a private device. Keep a backup before clearing browser data.</p></section>' : ""}
- <section><h2>Local catalog</h2>${gift ? "<p>On-device matching checks 12,473 spirits while you enter a name. Review suggestions before saving.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
- <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel contains bottle fields only.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
+ <section><h2>Local catalog</h2>${gift ? "<p>Name and photo matching checks 12,473 spirits on this device. Confirm the label, size and release. Prices are dated references.</p>" + ci.attribution : !__FIREBASE__ ? "<p>Save a name to search 12,473 spirits on the private server. Review possible matches in Covert Intelligence.</p>" + ci.attribution : ""}<p>Includes 36 checked 750 mL references and historical Michigan shelf prices. Optional automatic lookup sends scanned barcodes to Open Food Facts for details and photos. Open Prices runs only when you request it. Label photos stay on this device until saved.</p>${gift && mine ? `<h3>Automatic checks</h3><p>While this tab is active, check up to 16 exact bottle barcodes with Open Prices and Open Food Facts for recent retail observations and missing photos. Results appear for review and expire after 15 minutes. Nothing is saved automatically.</p>${btn("checkCatalogTab", research.active(state.me) ? "Stop background checks" : "Enable checks in this tab")}` : ""}${btn("external", prefs.external ? "Turn off automatic lookup" : "Enable automatic lookup")}<p>${references.length} products. Search by name or barcode when adding a bottle. Import only licensed, non-sensitive reference data. This browser retains it until cleared.</p><div class="actions"><label class="file">Import catalog<input hidden id="catalog" type="file" accept=".json,.csv,.txt"></label>${references.length ? btn("forgetCatalog", "Clear catalog") : ""}</div><p>Use JSON or CSV with name, brand and source. A CSV with “Whisky Name” imports names only. Michigan price books (.txt, 194 columns) add unambiguous codes and dated shelf prices. Confirm the brand on the label. Import replaces this device’s catalog.</p></section>
+ ${gift ? `<section><h2>Device diagnostics</h2><p>Errors in this tab only. Nothing is sent or saved.</p><p>Label reader ${counts.ocr} · Catalog ${counts.catalog} · Images ${counts.image} · Interface ${counts.ui}</p></section>` : ""}
+ <section><h2>Data & backup</h2><p>Backups include photos and history. Keep them private. Excel includes a photo data sheet. Keep both sheets for restore.</p><div class="actions">${btn("backup", "Backup JSON", Download)}${btn("excel", "Export Excel", Download)}<label class="file">Restore JSON or import Excel<input id="restore" type="file" hidden accept=".json,.xlsx"></label></div>
  ${mine ? `<p>Edit offline on this private device. Your unencrypted copy syncs on reconnect. Sync before signing out.</p>${btn("trust", prefs.trusted === state.me ? "Remove offline copy" : "Enable offline access")}` : ""}</section>
  <section><h2>Shared collections</h2>${gift && !mine ? "<p>You manage this collection. Only its owner can invite or remove managers.</p>" : gift && state.rows.length ? "<p>Joining another collection requires an empty, unlinked personal collection.</p>" : `<form id="join">${field("code", "Manager invitation code", "", "text", "required")}${submit("Join collection")}</form>`}
  ${mine ? `<p>Managers can read, export and edit the entire collection. Single-use invitations expire in ${gift ? "seven days. Each code works independently." : "24 hours."} ${__FIREBASE__ && !gift ? "New invitations replace previous unused codes." : ""}</p>${btn("invite", "Invite manager", Plus)}` : ""}</section>
@@ -1168,7 +1696,10 @@ async function formSubmit(id, v) {
     toast("Signed in");
     if (location.hash.startsWith("#invite=")) invitePrompt();
   } else if (id === "editor") {
+    if ($("#editor").dataset.preparing)
+      throw Error("Wait for the photo to finish loading.");
     const { kind, amount, origin, when, ...values } = v;
+    verifyDraftPhoto($("#editor"));
     const x = {
       ...draft,
       ...values,
@@ -1177,10 +1708,20 @@ async function formSubmit(id, v) {
       status: v.status.trim(),
       history: [...(draft.history || [])],
     };
+    if (x.photo && new Blob([JSON.stringify(x)]).size > 850000)
+      throw Error(
+        "Bottle exceeds the sync limit. Remove a photo or reduce notes before saving.",
+      );
     if (gift && !x.brand) {
       $("#editor").elements.brand.focus();
       throw Error("Choose a matching label or enter the brand before saving.");
     }
+    if (
+      !x.category &&
+      /\belmer\s+t\.?\s+lee\b/i.test(x.name) &&
+      !/\b(?:liqueur|cocktail|rum|gin|tequila|vodka|rye)\b/i.test(x.name)
+    )
+      x.category = "Bourbon";
     if (!x.name || !x.status) throw Error("Name and status are required.");
     if (x.status === "Finished") x.qty = "0";
     else if (+x.qty === 0) x.qty = "1";
@@ -1189,7 +1730,8 @@ async function formSubmit(id, v) {
         throw Error("Add a price source and observation date.");
       if (
         chosen &&
-        (!sameCode(chosen.code, x.barcode.trim()) ||
+        ((chosen.name && chosen.name !== x.name) ||
+          !sameCode(chosen.code, x.barcode.trim()) ||
           (chosen.size && Number(chosen.size) !== Number(x.size)))
       )
         throw Error(
@@ -1238,7 +1780,7 @@ async function formSubmit(id, v) {
       if (again && !review && state.rows.some((y) => y.id === x.id)) {
         edit();
         $("#batch").checked = true;
-        await scan();
+        if (!lab) await scan();
       }
     } else await replace(i, x);
   } else if (id === "filterForm") {
@@ -1284,20 +1826,26 @@ function clearFilters() {
 function backup(records = state.rows, prefix = "covert-") {
   const a = document.createElement("a");
   a.download = prefix + new Date().toISOString().slice(0, 10) + ".json";
-  a.href = URL.createObjectURL(
-    new Blob([JSON.stringify(records)], { type: "application/json" }),
-  );
+  a.href = URL.createObjectURL(archive(records));
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-async function restore(file) {
+async function restore(file, merge = false) {
   if (!file) return;
-  if (file.size > 31000000) throw Error("File exceeds the 31 MB limit.");
+  if (file.size > 31000000 && (!lab || !/\.json$/i.test(file.name)))
+    throw Error(
+      lab
+        ? "Use a JSON backup for larger device collections."
+        : "File exceeds the 31 MB limit.",
+    );
   const excel = /\.xlsx$/i.test(file.name);
   let rows = [];
   if (excel) {
     const { default: readBook } = await import("read-excel-file/browser");
-    for (const { data } of await readBook(file)) {
+    const sheets = await readBook(file),
+      photos = unpackPhotos(sheets);
+    for (const { data } of sheets) {
+      if (data[0]?.[0] === "Covert photos 1") continue;
       const [header, ...records] = data;
       if (!header) continue;
       for (const row of records) {
@@ -1310,18 +1858,45 @@ async function restore(file) {
         if (row.some((v) => v != null && String(v).trim()) && !x.name.trim())
           throw Error("A populated row is missing its product name.");
         if (x.name.trim())
-          rows.push({
-            ...x,
-            id: crypto.randomUUID(),
-            favorite: /^(true|yes|1)$/i.test(x.favorite),
-            qty: x.qty || "1",
-            status: x.status || "Unopened",
-          });
+          rows.push(
+            photos.attach(
+              {
+                ...x,
+                id: crypto.randomUUID(),
+                favorite: /^(true|yes|1)$/i.test(x.favorite),
+                qty: x.qty || "1",
+                status: x.status || "Unopened",
+              },
+              header,
+              row,
+            ),
+          );
       }
     }
+    photos.finish();
     if (!rows.length) throw Error("Use an exported Excel template.");
-  } else rows = JSON.parse(await file.text());
+  } else rows = await readArchive(file, lab);
   if (!Array.isArray(rows)) throw Error("Expected a JSON collection array.");
+  if (merge) {
+    if (excel || !validInventory(rows))
+      throw Error("Select a valid JSON backup.");
+    const ids = new Map(state.rows.map((r) => [r.id, r]));
+    const added = rows.filter((r) => !ids.has(r.id));
+    const overlaps = rows.length - added.length;
+    if (!added.length)
+      return toast("No new bottle IDs. Existing records kept.");
+    if (
+      confirm(
+        "Add " +
+          added.length +
+          " new bottles? " +
+          overlaps +
+          " existing IDs will stay unchanged. This does not transfer edits or deletions.",
+      )
+    )
+      await save([...state.rows, ...added]);
+    return;
+  }
   if (
     confirm(
       (excel ? "Append " : "Replace this entire collection with ") +
@@ -1373,6 +1948,8 @@ async function act(key) {
       "dismissResearch",
       "retryResearch",
       "onlineResearch",
+      "priceWatch",
+      "stopPriceWatch",
     ].includes(a)
   ) {
     if (!canResearch()) throw Error("Reconnect to your own collection first.");
@@ -1403,7 +1980,23 @@ async function act(key) {
     if (synced === undefined) toast("Up to date");
     return;
   }
+  if (
+    a === "checkCatalogTab" &&
+    gift &&
+    !guest &&
+    state.me &&
+    state.me === state.owner
+  ) {
+    if (research.active(state.me)) research.stop();
+    else {
+      research.start(state.me);
+      setTimeout(checkUpdates, 50);
+    }
+    render();
+    return;
+  }
   if (a === "logout") {
+    research.stop();
     if ((await get(shelfKey(state.me)))?.pending)
       throw Error("Sync edits in your personal vault before signing out.");
     await api("logout");
@@ -1432,13 +2025,38 @@ async function act(key) {
     const k = a === "layout" ? "list" : "hideValue";
     prefs[k] = !prefs[k];
     theme();
+    if (a === "values") {
+      const sw = $(".valueSwitch");
+      sw.setAttribute("aria-checked", String(!!prefs.hideValue));
+      sw.querySelector("span").textContent = prefs.hideValue ? "On" : "Off";
+      return;
+    }
     return render();
   }
-  if (a === "filter")
-    return show(
+  if (a === "moreRows") {
+    results(i + 36);
+    $("#results .cards").children[i]?.querySelector("button")?.focus();
+    return;
+  }
+  if (a === "filter") {
+    const choices = [
+      ...new Set([
+        "All spirits",
+        ...state.rows.map((x) => x.category).filter(Boolean),
+        category,
+      ]),
+    ];
+    show(
       "Filters",
-      `<form id="filterForm">${select("category", "Spirit", ["All spirits", ...state.rows.map((x) => x.category).filter(Boolean)], category)}${select("order", "Sort by", guest ? ["Name"] : ["Recently added", "Name", "Most valuable", "Rating"], order)}${guest ? "" : field("location", "Storage location", locationFilter) + field("min", "Minimum estimate ($)", min, "number")}${submit("Apply filters")}</form>`,
+      `<form id="filterForm"><label>Spirit<button type="button" class="filterSpirit" aria-haspopup="dialog">${esc(category)} ${icon(Search)}</button></label><input type="hidden" name="category" value="${esc(category)}">${segments("order", "Sort by", guest ? ["Name"] : ["Recently added", "Name", "Most valuable", "Rating"], order)}${guest ? "" : field("location", "Storage location", locationFilter) + field("min", "Minimum estimate ($)", min, "number")}${submit("Apply filters")}</form>`,
     );
+    const control = $("#filterForm .filterSpirit"),
+      fieldValue = $("#filterForm [name=category]");
+    control.onclick = () => picker(fieldValue, "Spirits", choices, false);
+    fieldValue.onchange = () =>
+      (control.firstChild.textContent = fieldValue.value + " ");
+    return;
+  }
   if (a === "clear") {
     clearFilters();
     page = "Collection";
@@ -1453,7 +2071,7 @@ async function act(key) {
   if (a === "Add bottle" || a === "edit" || a === "scan") {
     if (offline && !trusted())
       throw Error("Reconnect to edit this collection.");
-    edit(a === "edit" ? x : null);
+    edit(a === "edit" ? await unpack(x) : null);
     if (a === "scan") await scan();
     return;
   }
@@ -1472,8 +2090,55 @@ async function act(key) {
     stream?.stop();
     return preview();
   }
+  if (a === "viewPhoto") {
+    const gallery = $("#gallery");
+    const list = views(await unpack(state.rows[Number(gallery.dataset.row)]));
+    if (!gallery.isConnected) return;
+    const item = list[i];
+    $("#gallery img.fullPhoto").src = item.photo;
+    $("#gallery img.fullPhoto").alt = item.role;
+    $("#gallery .credit").textContent = item.credit;
+    $("#gallery")
+      .querySelectorAll("button")
+      .forEach((b, j) => b.setAttribute("aria-pressed", String(i === j)));
+    return;
+  }
+  if (a === "photoRole") {
+    $("#nextView")
+      .querySelectorAll("button")
+      .forEach((b) =>
+        b.setAttribute("aria-pressed", String(b.textContent === id)),
+      );
+    return;
+  }
+  if (a === "selectPhoto") {
+    selectedPhoto = i;
+    return preview();
+  }
+  if (a === "reviewPhotos") return $("#editor").reviewPhotos();
+  if (a === "viewRole") {
+    const items = views(draft).map((item) => ({ ...item }));
+    if (!roles.includes(id) || !items[selectedPhoto]) return;
+    const prev = items[selectedPhoto].role;
+    const other = items.find((item) => item.role === id);
+    if (other) other.role = prev;
+    items[selectedPhoto].role = id;
+    draft = withViews(draft, items);
+    return preview();
+  }
+  if (a === "mainPhoto") {
+    const items = views(draft);
+    items.unshift(...items.splice(selectedPhoto, 1));
+    draft = withViews(draft, items);
+    selectedPhoto = 0;
+    // Changing the cover does not change the set of images being reviewed.
+    return preview();
+  }
   if (a === "rotatePhoto") {
-    const original = draft.photo,
+    const items = views(draft),
+      snapshot = draft,
+      slot = selectedPhoto,
+      original = items[slot].photo,
       form = $("#editor");
     if (!original || !form) return;
     if (!/^data:image\/(jpeg|webp|png);base64,/.test(original)) return;
@@ -1484,7 +2149,12 @@ async function act(key) {
       new Blob([bytes], { type: original.slice(5, original.indexOf(";")) }),
     );
     try {
-      if (!form.isConnected || draft.photo !== original) return;
+      if (
+        !form.isConnected ||
+        snapshot !== draft ||
+        views(draft)[slot]?.photo !== original
+      )
+        return;
       const canvas = document.createElement("canvas");
       canvas.width = img.height;
       canvas.height = img.width;
@@ -1492,12 +2162,18 @@ async function act(key) {
       ctx.translate(canvas.width, 0);
       ctx.rotate(Math.PI / 2);
       ctx.drawImage(img, 0, 0);
-      draft = { ...draft, photo: canvas.toDataURL("image/jpeg", 0.92) };
-      if (
-        draft.photoCredit?.startsWith("Open Food Facts") &&
-        !draft.photoCredit.includes(" · Rotated")
-      )
-        draft.photoCredit += " · Rotated";
+      const credit = items[slot].credit;
+      items[slot] = {
+        ...items[slot],
+        photo: compress(canvas),
+        credit:
+          credit.startsWith("Open Food Facts") && !credit.includes(" · Rotated")
+            ? credit + " · Rotated"
+            : credit,
+      };
+      draft = withViews(draft, items);
+      form.dispatchEvent(new Event("gift:photo"));
+      $("#matches").replaceChildren();
       preview();
     } finally {
       img.close();
@@ -1505,16 +2181,21 @@ async function act(key) {
     return;
   }
   if (a === "removePhoto") {
-    draft = {
-      ...draft,
-      photoCredit: "",
-      photo: "",
-    };
+    stagedPhoto = null;
+    $("#editor").dataset.photoRemoved = "yes";
+    $("#editor").dispatchEvent(new Event("gift:photo"));
+    $("#matches").replaceChildren();
+    const items = views(draft);
+    items.splice(selectedPhoto, 1);
+    draft = withViews(draft, items);
     return preview();
   }
   if (a === "lookup")
     return identify($("#editor").elements.barcode.value, true);
-  if (a === "ocr") return readLabel();
+  if (a === "ocr") {
+    $("#editor").dispatchEvent(new Event("gift:photo"));
+    return readLabel(false, views(draft)[selectedPhoto]?.photo);
+  }
   if (a === "external") {
     prefs.external = !prefs.external;
     theme();
@@ -1527,6 +2208,7 @@ async function act(key) {
     if (!q) return;
     const fields = form.elements;
     chosen = {
+      name: fields.namedItem("name").value.trim(),
       code: fields.barcode.value.trim(),
       size:
         fields.size.value ||
@@ -1546,6 +2228,7 @@ async function act(key) {
     if (!item?.photo || !sameCode(el.elements.barcode.value, item.barcode))
       return;
     if (draft.photo && !confirm("Replace the current photo?")) return;
+    stagedPhoto = null;
     draft = {
       ...draft,
       photoCredit: item.source?.startsWith("Open Food Facts · ODbL")
@@ -1612,6 +2295,8 @@ async function act(key) {
     )
       el.elements.source.value = keepSource + " · " + el.elements.source.value;
     showPrices(el);
+    el.dispatchEvent(new Event("gift:picked"));
+    verifyDraftPhoto(el);
     preview();
     $("#matches").innerHTML = "";
     return toast("Review suggested details before saving.");
@@ -1637,7 +2322,9 @@ async function act(key) {
     return toast("Compare your last two pins in Insights.");
   }
   if (a === "compare") {
-    const selected = state.rows.filter((r) => comp.includes(r.id));
+    const selected = await Promise.all(
+      state.rows.filter((r) => comp.includes(r.id)).map(unpack),
+    );
     if (selected.length !== 2)
       return toast("Select Compare on two bottles first.");
     return show(
@@ -1646,7 +2333,7 @@ async function act(key) {
     );
   }
   if (a === "random" || a === "blind") {
-    const pool = active();
+    const pool = a === "random" ? filtered.map((i) => state.rows[i]) : active();
     if (!pool.length) return toast("Add an in-stock bottle first.");
     blind = pool[Math.floor(Math.random() * pool.length)];
     if (a === "random") return view(state.rows.indexOf(blind));
@@ -1662,17 +2349,36 @@ async function act(key) {
     references = [];
     return render();
   }
+  if (lab && !guest && (a === "keepLab" || a === "forgetLab")) {
+    const keep = a === "keepLab";
+    if (keep === !!state.device) return;
+    if (
+      !confirm(
+        keep
+          ? "Save bottles and photos in this browser? Anyone using this browser profile can access them. Only use a private device."
+          : "Remove the device copy? This tab stays open. Export a backup first. Reloading will reset this collection.",
+      )
+    )
+      return;
+    const change = await api(keep ? "keep" : "forget", {
+      rows: state.rows,
+      rev: state.rev,
+    });
+    state = { ...state, ...change };
+    render();
+    return toast(keep ? "Device storage enabled" : "Device copy removed");
+  }
   if (a === "backup") return backup();
+  if (a === "excel" && lab && bytesOf(state.rows) > 31000000)
+    throw Error("Use Backup JSON for collections larger than 31 MB.");
   if (a === "excel")
     return (await import("write-excel-file/browser"))
-      .default([
-        Object.values(labels),
-        ...state.rows.map((r) =>
-          Object.keys(labels).map((k) =>
-            k === "favorite" ? (r[k] ? "Yes" : "No") : String(r[k] ?? ""),
-          ),
+      .default(
+        workbook(
+          lab ? await Promise.all(state.rows.map(unpack)) : state.rows,
+          labels,
         ),
-      ])
+      )
       .toFile("Covert Social.xlsx");
   if (gift && a === "guestLink") return showLink("guest", id);
   if (a === "invite") return link("invite");
@@ -1776,10 +2482,25 @@ document.onchange = (e) => {
       render();
       toast("Catalog imported");
     });
-  if (t.id === "restore" && !review)
-    task(() => restore(t.files[0])).finally(() => (t.value = ""));
+  if ((t.id === "restore" || (lab && t.id === "mergeLab")) && !review)
+    task(() => restore(t.files[0], t.id === "mergeLab")).finally(
+      () => (t.value = ""),
+    );
 };
 window.onhashchange = () => location.reload();
+function checkUpdates() {
+  if (
+    !guest &&
+    !offline &&
+    !busy &&
+    !review &&
+    !modal.open &&
+    !document.hidden &&
+    navigator.onLine
+  )
+    research.tick(state).catch(() => signal("catalog"));
+}
+if (__GIFT_MODE__ && !lab) setInterval(checkUpdates, 30000);
 let refreshing = false;
 async function refresh() {
   if (refreshing) return;
@@ -1852,8 +2573,12 @@ const ci = __GIFT_MODE__
       toast,
       navigate: act,
     });
+// Session-only counters. No error strings, stack traces, IDs or pictures.
+const counts = { image: 0, ui: 0, ocr: 0, catalog: 0 };
 let reported = false;
 function signal(kind) {
+  if (gift && Object.hasOwn(counts, kind))
+    counts[kind] = Math.min(counts[kind] + 1, 999);
   if (__FIREBASE__ || !canResearch() || reported) return;
   reported = true;
   api("signal", { kind, owner: state.owner }).catch(() => {});
@@ -1929,6 +2654,10 @@ window.ononline = refresh;
 window.onoffline = () => {
   if (gift && guest) return hideGuest();
   if (!guest && state.me) {
+    if (lab) {
+      toast("Offline · local scanning and saving available");
+      return;
+    }
     offline = true;
     if (!modal.open) render();
   }

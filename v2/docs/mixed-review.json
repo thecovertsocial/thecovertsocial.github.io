@@ -1,0 +1,414 @@
+[
+  {
+    "code": "0082000744535",
+    "source": "https://images.openfoodfacts.org/images/products/008/200/074/4535/front_fr.3.400.jpg",
+    "sha256": "ebbe37f6bca6b2bd29f27bbc37ccc6a50ff8955f755137a4c13934caed1333ef",
+    "expected": "1960",
+    "ocr": "BULLEIT BOURBO\nFRONTIER WHISKE\nBOURBON WHISKEY",
+    "doc": {
+      "brand": "BULLEIT",
+      "expression": "BOURBON FRONTIER WHISKEY",
+      "abv": "45% alc./vol.",
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "BULLEIT",
+        "BOURBON FRONTIER WHISKEY",
+        "45% alc./vol."
+      ],
+      "ambiguous": []
+    },
+    "ms": 2922
+  },
+  {
+    "code": "0082000778516",
+    "source": "https://images.openfoodfacts.org/images/products/008/200/077/8516/front_en.3.400.jpg",
+    "sha256": "e43478011b5f9ef588d447c5ae8bbe492055350a0a3c4482d77c87a9092ed9bb",
+    "expected": null,
+    "ocr": "LIN\nUNCUT-LIMITED BOT\nBULLEIT BOURBON\nFRONTIER WHISKE\nBARREL STRENGTH\nBOURBON WHI\nSTRAIGI",
+    "doc": {
+      "brand": "BULLEIT",
+      "expression": "BOURBON FRONTIER WHISKEY BARREL STRENGTH KENTUCKY STRAIGHT BOURBON WHISKEY",
+      "abv": "55.5% alc./vol.",
+      "proof": null,
+      "size": "750 mL",
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "BULLEIT",
+        "BOURBON FRONTIER WHISKEY BARREL STRENGTH KENTUCKY STRAIGHT BOURBON WHISKEY",
+        "55.5% alc./vol.",
+        "750 mL"
+      ],
+      "ambiguous": []
+    },
+    "ms": 4675
+  },
+  {
+    "code": "0082184080900",
+    "source": "https://images.openfoodfacts.org/images/products/008/218/408/0900/front_en.3.400.jpg",
+    "sha256": "485c9a1b80b243a63187c6447d5f86abeffbdca7a9f9a61a96344aa430db73a8",
+    "expected": "10658",
+    "ocr": "DANIEL'S\nJACK\nNo.N\nSennessee\nWHISKEY\nDESTRLED ABOTELED BY\nJACK DANIEL DISTILLERY\n.14L40%alc/vo",
+    "doc": {
+      "brand": "JACK DANIEL'S",
+      "expression": "Old No.7 BRAND Tennessee SOUR MASH WHISKEY",
+      "abv": "40% alc./vol.",
+      "proof": null,
+      "size": "1.14 L",
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "JACK DANIEL'S",
+        "Old No.7 BRAND Tennessee SOUR MASH WHISKEY",
+        "40% alc./vol.",
+        "1.14 L"
+      ],
+      "ambiguous": []
+    },
+    "ms": 4130
+  },
+  {
+    "code": "0082184080924",
+    "source": "https://images.openfoodfacts.org/images/products/008/218/408/0924/front_en.8.400.jpg",
+    "sha256": "82b80b725c969b7c16c00b6663bedbed1f12a54849de6c93075f57ffea5d42f8",
+    "expected": "10658",
+    "ocr": "DAN\nJACK\nOld\nNo.N\nBRAND\nSennessee\nSOUR MASH C",
+    "doc": {
+      "brand": "JACK DANIEL'S",
+      "expression": "Old No.7 BRAND",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "JACK DANIEL'S",
+        "Old No.7 BRAND"
+      ],
+      "ambiguous": []
+    },
+    "ms": 2628
+  },
+  {
+    "code": "0085246500101",
+    "source": "https://images.openfoodfacts.org/images/products/008/524/650/0101/front_en.3.400.jpg",
+    "sha256": "fe798944f24e6450fb693e6c51caaee3ee4f83af27f794aa7b817d6b923a1b14",
+    "expected": "2324",
+    "ocr": "Maker's Mark\n46\nFRENCH OAKED",
+    "doc": {
+      "brand": "Maker's Mark",
+      "expression": "No 46 FRENCH OAKED",
+      "abv": "45% ALC./VOL.",
+      "proof": null,
+      "size": "750 ml",
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "Maker's Mark",
+        "No 46 FRENCH OAKED",
+        "45% ALC./VOL.",
+        "750 ml"
+      ],
+      "ambiguous": []
+    },
+    "ms": 1195
+  },
+  {
+    "code": "0088352133942",
+    "source": "https://images.openfoodfacts.org/images/products/008/835/213/3942/front_en.3.400.jpg",
+    "sha256": "58aeebdee817ec643ade22f84a0226f24c401f61e8efcfc9233eec251cb1a84b",
+    "expected": "1886",
+    "ocr": "REBE\n100\nKENTUCKY STRAIGHT\nBOURBON WHISKEY\nDEPLANTLY SMOOTHWHEATED\n100PROO\n50%ALC/VOL",
+    "doc": {
+      "brand": "REBEL",
+      "expression": "100",
+      "abv": "50% ALC/VOL",
+      "proof": "100 PROOF",
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "REBEL",
+        "100",
+        "50% ALC/VOL",
+        "100 PROOF"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3387
+  },
+  {
+    "code": "0721059847506",
+    "source": "https://images.openfoodfacts.org/images/products/072/105/984/7506/front_en.3.400.jpg",
+    "sha256": "153ccea7d211257be5c22d92c233081727c91d182f041544a50b149d14b36c3d",
+    "expected": "2398",
+    "ocr": "OPDATL\nWILD\nIURKEY\nKENTUCKY STRAIGHT\nBOURBON\nWHISKEY",
+    "doc": {
+      "brand": "WILD TURKEY",
+      "expression": "KENTUCKY STRAIGHT BOURBON WHISKEY",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "WILD TURKEY",
+        "KENTUCKY STRAIGHT BOURBON WHISKEY"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3344
+  },
+  {
+    "code": "0811538019323",
+    "source": "https://images.openfoodfacts.org/images/products/081/153/801/9323/front_en.7.400.jpg",
+    "sha256": "a127230050700f92413b4d0ae03fc00822045937cf727aab77a34ba321bbcc5a",
+    "expected": "11983",
+    "ocr": "PENDLETO\nWHISKY\nTRUE WESTERN TRADITIO",
+    "doc": {
+      "brand": "PENDLETON",
+      "expression": "WHISKY",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "PENDLETON",
+        "WHISKY"
+      ],
+      "ambiguous": []
+    },
+    "ms": 2224
+  },
+  {
+    "code": "0850001901116",
+    "source": "https://images.openfoodfacts.org/images/products/085/000/190/1116/front_en.3.400.jpg",
+    "sha256": "99688376603651d1bf7659f085c36cfe2965ab0fb42a1e34edf2778f37738d2b",
+    "expected": "11941",
+    "ocr": "WHISTEEPIC\nPIGGYBACK\nPHT RISTILLEN\n100RYE\n95.56PROOR\nAGED\nYEARS",
+    "doc": {
+      "brand": "WHISTLEPIG",
+      "expression": "PIGGYBACK 100% RYE",
+      "abv": "48.2% alc/vol",
+      "proof": "96.56 PROOF",
+      "size": "750 ML",
+      "age": "AGED 6 YEARS",
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "WHISTLEPIG",
+        "PIGGYBACK",
+        "100% RYE",
+        "48.2% alc/vol",
+        "96.56 PROOF",
+        "750 ML",
+        "AGED 6 YEARS"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3211
+  },
+  {
+    "code": "5000281033143",
+    "source": "https://images.openfoodfacts.org/images/products/500/028/103/3143/front_de.7.400.jpg",
+    "sha256": "81f9201dd31db878e56330e853b46e6b17056f80110ae62fbf2fb09572da2988",
+    "expected": "9719",
+    "ocr": "5P1830\nTALISKER\nPORT RUIGHE\nSINGLEMALT\nSCOTCHWHISKY",
+    "doc": {
+      "brand": "TALISKER",
+      "expression": "PORT RUIGHE",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "TALISKER",
+        "PORT RUIGHE"
+      ],
+      "ambiguous": []
+    },
+    "ms": 2738
+  },
+  {
+    "code": "5018066112433",
+    "source": "https://images.openfoodfacts.org/images/products/501/806/611/2433/front_de.4.400.jpg",
+    "sha256": "f670e313a6fa4e8b0c162e510175479a263f97cad5a99dd7299bdcaf17ccd259",
+    "expected": "10371",
+    "ocr": "Glenfarla\nEstablished\nHIGHLAND\nSINGLEMALT\nSCOTCH WHISKY\nYEARS\n12\nAGED",
+    "doc": {
+      "brand": "Glenfarclas",
+      "expression": "HIGHLAND SINGLE MALT SCOTCH WHISKY",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": "12 YEARS",
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "Glenfarclas",
+        "HIGHLAND SINGLE MALT SCOTCH WHISKY",
+        "12 YEARS"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3355
+  },
+  {
+    "code": "5010327505138",
+    "source": "https://images.openfoodfacts.org/images/products/501/032/750/5138/front_en.29.400.jpg",
+    "sha256": "501981d84ae903a0bcb7231ce7606d8fec694b5edbb43a3aeeaf57261eb5d983",
+    "expected": "10398",
+    "ocr": "MALT SCOTCH WHIS\nHE BALVENIE\nDOUBLEWOOD\n12",
+    "doc": {
+      "brand": "THE BALVENIE",
+      "expression": "DOUBLEWOOD",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": "12 YEARS",
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "THE BALVENIE",
+        "DOUBLEWOOD",
+        "12 YEARS"
+      ],
+      "ambiguous": []
+    },
+    "ms": 2875
+  },
+  {
+    "code": "0088076182714",
+    "source": "https://images.openfoodfacts.org/images/products/008/807/618/2714/front_en.3.400.jpg",
+    "sha256": "15f78e110802a991983a669f0e1db80e6adaa7989cb35e824f81e72334d1320d",
+    "expected": "4937",
+    "ocr": "Tangueray\nFLOR DE\nSEVILLA",
+    "doc": {
+      "brand": "Tanqueray",
+      "expression": "FLOR DE SEVILLA",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "Tanqueray",
+        "FLOR DE SEVILLA"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3175
+  },
+  {
+    "code": "0080432108260",
+    "source": "https://images.openfoodfacts.org/images/products/008/043/210/8260/front_en.3.400.jpg",
+    "sha256": "7a70824c7aacf050a17b128db4c7022e6702341004b5d40ca11fd078f1f8c3e7",
+    "expected": "10881",
+    "ocr": "ALTO\nOLMA ALTOS\nICOSAGAVE\nPLATATCQUICA",
+    "doc": {
+      "brand": "OLMECA ALTOS",
+      "expression": "100% AGAVE PLATA TEQUILA",
+      "abv": "40% ALC/VOL",
+      "proof": null,
+      "size": "375ml",
+      "age": null,
+      "releaseYear": null,
+      "batch": "No. 60847",
+      "evidence": [
+        "OLMECA ALTOS",
+        "100% AGAVE PLATA TEQUILA",
+        "40% ALC/VOL",
+        "375ml",
+        "No. 60847"
+      ],
+      "ambiguous": []
+    },
+    "ms": 4722
+  },
+  {
+    "code": "0619947000013",
+    "source": "https://images.openfoodfacts.org/images/products/061/994/700/0013/front_en.4.400.jpg",
+    "sha256": "bbb0352925f4a32f2fb312da2609becad2960511434f003a99849a64181070a4",
+    "expected": "11710",
+    "ocr": "Tito's\nHandmade\nVODKA\nAUSTIN  TEXAS",
+    "doc": {
+      "brand": "Tito's",
+      "expression": "Handmade VODKA",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "Tito's",
+        "Handmade VODKA"
+      ],
+      "ambiguous": []
+    },
+    "ms": 3683
+  },
+  {
+    "code": "0080480015404",
+    "source": "https://images.openfoodfacts.org/images/products/008/048/001/5404/front_en.6.400.jpg",
+    "sha256": "67654acd27872adb9258b4232febc60d353a5a15a8feccdf29ac1cca16b5fccd",
+    "expected": "8758",
+    "ocr": "BACARD\nSUPERIOR\nSANT",
+    "doc": {
+      "brand": "BACARDÍ",
+      "expression": "SUPERIOR",
+      "abv": null,
+      "proof": null,
+      "size": null,
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "BACARDÍ",
+        "SUPERIOR"
+      ],
+      "ambiguous": []
+    },
+    "ms": 10458
+  },
+  {
+    "code": "5010677714006",
+    "source": "https://images.openfoodfacts.org/images/products/501/067/771/4006/front_en.8.400.jpg",
+    "sha256": "af7ae968ef0dc2330b716225df56d21ff287b085a2fb662aeaac0902036bfb42",
+    "expected": "4803",
+    "ocr": "BOMBAL\nSAPPHIRE\nJishilled\nDRY GIN\nIMPORTED\n30",
+    "doc": {
+      "brand": "BOMBAY",
+      "expression": "SAPPHIRE",
+      "abv": "40% vol",
+      "proof": null,
+      "size": "70 cl",
+      "age": null,
+      "releaseYear": null,
+      "batch": null,
+      "evidence": [
+        "BOMBAY",
+        "SAPPHIRE",
+        "40% vol",
+        "70 cl"
+      ],
+      "ambiguous": []
+    },
+    "ms": 1797
+  }
+]

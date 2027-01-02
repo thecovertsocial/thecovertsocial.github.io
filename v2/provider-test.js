@@ -239,6 +239,8 @@ try {
   await click("close");
   await click("Add bottle");
   let found = 0;
+  // A second photo now adds a view of the same bottle. Start each UPC
+  // with an empty gallery so the first image runs the independent scan.
   for (const [, name, upc, , other] of cases) {
     const local = suggestions(reference, "0" + upc);
     assert(validCode(upc));
@@ -268,6 +270,8 @@ try {
       assert((await p.locator("#matches").innerText()).includes(name), name);
       found++;
     } else assert.equal(await p.locator("#matches button").count(), 0);
+    await click("removePhoto");
+    assert.equal(await p.locator("#preview img").count(), 0);
   }
   assert.equal(found, 36);
   assert.equal(external.length, 0);

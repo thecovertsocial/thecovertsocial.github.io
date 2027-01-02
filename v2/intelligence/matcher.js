@@ -137,7 +137,7 @@ function choices(row, rows, tokens) {
     top?.eligible && ranked.filter((x) => x.prefix && x.covered).length === 1;
   return ranked.slice(0, 5).map((x, i) => candidate(x.r, row, !i && distinct));
 }
-function candidate(r, row, distinct) {
+export function candidate(r, row, distinct) {
   const entry = joins.find(([id]) => id === Number(r.id));
   const us = entry && reference[entry[1]];
   const cross = !!(
@@ -164,7 +164,14 @@ function candidate(r, row, distinct) {
     edition: r.edition,
     type: r.style,
   };
-  if (cross) Object.assign(fields, { country: us.country, region: us.region });
+  // The checked US strength is exact to the displayed proof. A catalog
+  // may round ABV to one decimal, e.g. 46.85 to 46.9.
+  if (cross)
+    Object.assign(fields, {
+      abv: us.abv,
+      country: us.country,
+      region: us.region,
+    });
   if (cross && code === us) fields.size = us.size;
   const conflicts = Object.keys(fields).filter((k) => {
     const a = row[k],

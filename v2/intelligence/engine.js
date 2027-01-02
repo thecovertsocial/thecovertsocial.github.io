@@ -1,3 +1,4 @@
+import { priceWatch } from "./price-watch.js";
 // Durable one-row-per-bottle queue. A worker holds no write transaction
 // during outbound calls. Final writes compare both the claim and the record.
 import { randomUUID } from "node:crypto";
@@ -15,7 +16,13 @@ import {
 
 export function intelligence(
   { one, all, run, transaction, db },
-  { now = Date.now, provider = publicResearch, delay = 1600, budget = 30 } = {},
+  {
+    now = Date.now,
+    provider = publicResearch,
+    priceProvider,
+    delay = 1600,
+    budget = 30,
+  } = {},
 ) {
   db.exec(`
  CREATE TABLE IF NOT EXISTS research_jobs(
@@ -60,7 +67,21 @@ export function intelligence(
       +online,
       JSON.stringify(cleared),
     );
+  const watches = priceWatch({
+    db,
+    one,
+    all,
+    run,
+    transaction,
+    vault,
+    now,
+    quota,
+    incident,
+    budget,
+    provider: priceProvider,
+  });
   function reconcile(owner, rows, previous = []) {
+    watches.reconcile(owner, rows);
     const jobs = new Map(
       all(
         "SELECT id,fingerprint,cleared FROM research_jobs WHERE owner=?",
@@ -125,7 +146,11 @@ export function intelligence(
           bySource.set(record, { ...JSON.parse(record), fields: [] });
         bySource.get(record).fields.push(field);
       }
-      return { ...cleanInfo(j), evidence: [...bySource.values()] };
+      return {
+        ...cleanInfo(j),
+        watch: watches.report(owner, id),
+        evidence: [...bySource.values()],
+      };
     }
     return {
       summary: summary(owner),
@@ -190,6 +215,8 @@ export function intelligence(
         row = rows.find((r) => r.id === id);
       if (!row || !job || signature(row) !== job.fingerprint)
         return { error: 409 };
+      if (kind === "watch" || kind === "unwatch")
+        return watches.set(owner, row, kind === "watch");
       if (kind === "retry" || kind === "online") {
         if (kind === "online" && !validCode(row.barcode)) return { error: 400 };
         if (!["queued", "running", "retry"].includes(job.status))
@@ -359,6 +386,7 @@ export function intelligence(
     check.unref();
     const timer = setInterval(() => void tick(), 350);
     timer.unref();
+    setInterval(() => void watches.tick(), 30000).unref();
   }
   return {
     start,
@@ -368,6 +396,7 @@ export function intelligence(
     report,
     action,
     tick,
+    priceTick: watches.tick,
     maintain,
     reconcile,
   };

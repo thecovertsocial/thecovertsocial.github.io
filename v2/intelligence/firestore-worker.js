@@ -12,6 +12,7 @@ import {
   getFirestore,
   connectFirestoreEmulator,
   getDocs,
+  getDoc,
   query,
   where,
   limit,
@@ -40,7 +41,16 @@ export async function processBatch(
     if (job.due > now()) continue;
     let patch;
     try {
-      const report = lookup({ name: job.name, barcode: job.barcode });
+      // Providers only receive public label fields. An async provider must
+      // settle before serialization. Rejections follow the same bounded retry
+      // path as a local catalog failure and never enter the saved result.
+      const report = await lookup({ name: job.name, barcode: job.barcode });
+      if (
+        !["ready", "review", "manual"].includes(report?.status) ||
+        !Array.isArray(report.candidates) ||
+        report.candidates.length > 5
+      )
+        throw Error("Invalid catalog reply");
       const result = JSON.stringify(report);
       if (result.length > 30000) throw Error("Oversized candidate");
       patch = { phase: report.status, result, attempt: job.attempt + 1 };
@@ -51,20 +61,39 @@ export async function processBatch(
         due: now() + 30000 * 2 ** job.attempt,
       };
     }
-    const applied = await runTransaction(db, async (tx) => {
-      const latest = (await tx.get(item.ref)).data();
+    let applied;
+    try {
+      applied = await runTransaction(db, async (tx) => {
+        const latest = (await tx.get(item.ref)).data();
+        if (
+          !latest ||
+          latest.phase !== "queued" ||
+          latest.token !== job.token ||
+          latest.attempt !== job.attempt ||
+          latest.name !== job.name ||
+          latest.barcode !== job.barcode
+        )
+          return false;
+        tx.update(item.ref, patch);
+        return true;
+      });
+    } catch (error) {
+      // A second writer can lose the attempt-number precondition at the
+      // rules check, before Firestore returns a retryable transaction abort.
+      // Require an authorized re-read and positive proof of advancement.
+      // Denied reads, unchanged attempts and revoked grants still fail closed.
+      if (error.code !== "permission-denied") throw error;
+      const saved = (await getDoc(item.ref)).data();
       if (
-        !latest ||
-        latest.phase !== "queued" ||
-        latest.token !== job.token ||
-        latest.attempt !== job.attempt ||
-        latest.name !== job.name ||
-        latest.barcode !== job.barcode
+        !saved ||
+        saved.token !== job.token ||
+        saved.name !== job.name ||
+        saved.barcode !== job.barcode ||
+        !(saved.attempt > job.attempt)
       )
-        return false;
-      tx.update(item.ref, patch);
-      return true;
-    });
+        throw error;
+      continue;
+    }
     if (applied) completed++;
   }
   return completed;

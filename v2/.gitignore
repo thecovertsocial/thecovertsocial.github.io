@@ -18,3 +18,4 @@ gift-staging/
 .gift-build-*/
 firebase-web.json
 pages-dist/
+lab-dist/

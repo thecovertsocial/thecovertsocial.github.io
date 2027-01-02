@@ -77,6 +77,16 @@ export async function queueChanges(db, tx, uid, ids, before, after) {
     tx.set(ref, queued(row, prior, before.get(ref.id)));
   });
 }
+function publicSource(value) {
+  if (typeof value !== "string" || !value.startsWith("https://")) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" && !url.username && !url.password;
+}
+const validDate = (v) =>
+  typeof v === "string" &&
+  /^\d{4}-\d\d-\d\d$/.test(v) &&
+  new Date(v).toISOString().slice(0, 10) === v &&
+  v <= new Date().toISOString().slice(0, 10);
 export function describe(job, row) {
   const empty = {
     id: row.id,
@@ -91,7 +101,10 @@ export function describe(job, row) {
     const info = JSON.parse(job.result);
     if (
       !["ready", "manual", "review"].includes(info.status) ||
+      (job.phase !== "applied" && info.status !== job.phase) ||
       !Array.isArray(info.candidates) ||
+      new Set(info.candidates.map((c) => c.id)).size !==
+        info.candidates.length ||
       info.candidates.length > 5
     )
       throw Error();
@@ -100,7 +113,15 @@ export function describe(job, row) {
         !/^\d{1,6}$/.test(c.id) ||
         typeof c.source !== "string" ||
         !/^https:\/\//i.test(c.source) ||
-        new URL(c.source).protocol !== "https:" ||
+        !publicSource(c.source) ||
+        !validDate(c.date) ||
+        typeof c.label !== "string" ||
+        !c.label.trim() ||
+        (c.fields?.proof &&
+          c.fields.abv &&
+          Math.abs(+c.fields.proof - 2 * c.fields.abv) > 0.11) ||
+        (c.fields?.abv && !(+c.fields.abv > 0 && +c.fields.abv <= 100)) ||
+        (c.fields?.proof && !(+c.fields.proof > 0 && +c.fields.proof <= 200)) ||
         !Array.isArray(c.conflicts) ||
         !c.fields ||
         Object.keys(c.fields).some(
@@ -122,7 +143,16 @@ export function describe(job, row) {
       info.evidence ||
       info.sources ||
       (info.confirmed && job.phase !== "applied") ||
-      !Array.isArray(info.observations)
+      !Array.isArray(info.observations) ||
+      info.observations.some(
+        (o) =>
+          o.kind !== "Historical shelf price" ||
+          o.currency !== "USD" ||
+          !Number.isFinite(o.amount) ||
+          o.amount <= 0 ||
+          !validDate(o.date) ||
+          typeof o.source !== "string",
+      )
     )
       throw Error();
     if (
@@ -136,7 +166,20 @@ export function describe(job, row) {
       info.listing &&
       (typeof info.listing.name !== "string" ||
         !Array.isArray(info.listing.entries) ||
-        info.listing.entries.some((e) => !e || !Number.isFinite(e.amount)))
+        info.listing.entries.some(
+          (e) =>
+            !e ||
+            !Number.isFinite(e.amount) ||
+            e.amount <= 0 ||
+            !validDate(e.date) ||
+            !publicSource(e.url) ||
+            ![
+              "Official MSRP",
+              "Press-reported MSRP",
+              "VA retail listing",
+              "NC retail listing",
+            ].includes(e.kind),
+        ))
     )
       throw Error();
     for (const c of info.candidates) {
@@ -179,6 +222,7 @@ export async function resolveJob(db, uid, id, token, kind, choice) {
     const report = describe(job, row);
     if (
       kind === "choose" &&
+      job.phase !== "applied" &&
       report.status === "review" &&
       report.candidates.some((c) => c.id === choice)
     ) {

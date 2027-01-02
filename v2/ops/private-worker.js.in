@@ -1,0 +1,190 @@
+let match,
+  active = false,
+  next = 0;
+function json(data, status = 200) {
+  return Response.json(data, {
+    status,
+    headers: {
+      "cache-control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+async function digest(value) {
+  return Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+    ),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+async function recognize() {
+  if (!match) {
+    const stream = new Response(
+      Uint8Array.from(atob(catalog), (c) => c.charCodeAt(0)),
+    ).body.pipeThrough(new DecompressionStream("gzip"));
+    match = createRecognizer(await new Response(stream).json());
+  }
+  return match;
+}
+// Accept only canvas PNG pixels with no EXIF, comments or trailing bytes.
+function pixels(image) {
+  if (
+    typeof image !== "string" ||
+    !image.startsWith("data:image/png;base64,") ||
+    image.length > 2000022
+  )
+    throw Error();
+  const bytes = Uint8Array.from(atob(image.slice(22)), (c) => c.charCodeAt(0));
+  const d = new DataView(bytes.buffer);
+  if (d.getUint32(0) !== 0x89504e47 || d.getUint32(4) !== 0x0d0a1a0a)
+    throw Error();
+  let offset = 8,
+    result = "",
+    seen = false;
+  function add(start, end) {
+    for (let i = start; i < end; i += 8192)
+      result += String.fromCharCode(
+        ...bytes.subarray(i, Math.min(i + 8192, end)),
+      );
+  }
+  add(0, 8);
+  while (offset + 12 <= bytes.length) {
+    const len = d.getUint32(offset),
+      end = offset + 12 + len;
+    if (end > bytes.length) throw Error();
+    const kind = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    if (offset === 8) {
+      if (
+        kind !== "IHDR" ||
+        len !== 13 ||
+        [16, 20].some((i) => !d.getUint32(i) || d.getUint32(i) > 850) ||
+        ![2, 6].includes(bytes[25]) ||
+        bytes[24] !== 8
+      )
+        throw Error();
+      add(offset, end);
+    } else if (kind === "IDAT") {
+      seen = true;
+      add(offset, end);
+    } else if (kind === "IEND" && len === 0 && end === bytes.length && seen) {
+      add(offset, end);
+      return "data:image/png;base64," + btoa(result);
+    } else if (!/^[a-z]/.test(kind)) throw Error();
+    offset = end;
+  }
+  throw Error();
+}
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (url.pathname !== "/gemma-review") {
+      if (!["GET", "HEAD"].includes(req.method))
+        return new Response(null, { status: 405 });
+      return labAssets(req, env, url.pathname);
+    }
+    if (!req.headers.get("oai-authenticated-user-id")) return json({}, 403);
+    if (req.method === "GET") return json(await checkAccess(env));
+    if (
+      req.method !== "POST" ||
+      req.headers.get("origin") !== url.origin ||
+      req.headers.get("x-label-consent") !== "cloudflare-once" ||
+      req.headers.get("content-type") !== "application/json"
+    )
+      return json({}, 403);
+    const access = await checkAccess(env);
+    if (!access.ready) return json({}, 403);
+    if (active || Date.now() < next) return json({}, 429);
+    active = true;
+    try {
+      let length = 0;
+      const chunks = [];
+      for await (const c of req.body) {
+        if ((length += c.length) > 6010000) return json({}, 413);
+        chunks.push(c);
+      }
+      const {
+        png,
+        additional = [],
+        text,
+        consent,
+      } = await new Response(new Blob(chunks)).json();
+      if (consent !== true || typeof text !== "string" || text.length > 600)
+        return json({}, 400);
+      const prompt = structuredClone(template);
+      if (!Array.isArray(additional) || additional.length > 2)
+        return json({}, 400);
+      prompt.messages[0].content.splice(
+        1,
+        1,
+        ...[png, ...additional].map((image) => ({
+          type: "image_url",
+          image_url: { url: pixels(image) },
+        })),
+      );
+      if (Date.now() >= access.expires) return json({}, 403);
+      next = Date.now() + 3000;
+      const result = await fetch(
+        "https://api.cloudflare.com/client/v4/accounts/" +
+          env.LAB_ACCOUNT +
+          "/ai/run/" +
+          model,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer " + env.LAB_AI_TOKEN,
+          },
+          redirect: "error",
+          signal: AbortSignal.timeout(25000),
+          body: JSON.stringify(prompt),
+        },
+      );
+      if ([401, 403].includes(result.status)) {
+        await checkAccess(env, true);
+        return json({}, 403);
+      }
+      if (result.status === 429) return json({}, 429);
+      const reply = await readReply(result, () => {}, undefined, true);
+      const doc = JSON.parse(reply);
+      const lookup = await recognize();
+      const outcome =
+        doc && "category" in doc
+          ? reviewVision(doc, text, lookup)
+          : previewFields(doc, text, lookup);
+      return json({
+        details: outcome.details || null,
+        reason: outcome.reason,
+        suggestion: outcome.suggestion,
+        transcription: outcome.transcription,
+        proposed: outcome.proposed,
+        withheld: outcome.withheld,
+      });
+    } catch {
+      return json({}, 503);
+    } finally {
+      active = false;
+    }
+  },
+};
+
+async function labAssets(req, env, path) {
+  if (env.ASSETS) {
+    try {
+      const response = await env.ASSETS.fetch(req);
+      if (response.ok) return response;
+    } catch {}
+  }
+  const file = labFiles[path === "/" ? "/index.html" : path];
+  if (!file) return new Response(null, { status: 404 });
+  const [type, encoded] = file;
+  const data =
+    req.method === "HEAD"
+      ? null
+      : new Blob([Uint8Array.from(atob(encoded), (x) => x.charCodeAt(0))])
+          .stream()
+          .pipeThrough(new DecompressionStream("gzip"));
+  return new Response(data, {
+    headers: { "content-type": type, "cache-control": "private, no-cache" },
+  });
+}

@@ -29,7 +29,7 @@ let configs = 0;
 for (const file of files) {
   assert(
     file === ".nojekyll" ||
-      /^[a-z0-9.-]+\.(html|css|js|woff2|gz|bin|webmanifest|webp|png)$/i.test(
+      /^[a-z0-9.-]+\.(html|css|js|woff2|gz|bin|webmanifest|webp|png|wasm|txt)$/i.test(
         file,
       ),
   );

@@ -1468,3 +1468,668 @@ label.file {
     display: none;
   }
 }
+
+/* Review an expression and its evidence in the editor without another modal. */
+.label-help {
+  overflow-wrap: anywhere;
+}
+.label-help small,
+#listing small {
+  display: block;
+  margin: 5px 0;
+  color: var(--soft);
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 400;
+}
+.label-help button {
+  display: block;
+  min-height: 46px;
+  line-height: 1.4;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.label-help a,
+#listing a {
+  color: inherit;
+  display: inline-block;
+  text-underline-offset: 3px;
+  padding: 12px 0;
+}
+#listing:not(:empty) {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+#listing summary {
+  padding: 14px 0;
+  cursor: pointer;
+  font-size: 14px;
+}
+#listing p {
+  font-size: 13px;
+}
+
+dialog:has(#editor) {
+  scroll-padding-block: 76px 140px;
+}
+#editor #preview .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 7px;
+}
+#editor #preview .row img {
+  width: 100%;
+  max-width: 94px;
+  max-height: 92px;
+  object-fit: contain;
+}
+#editor #preview .row button {
+  padding-inline: 11px;
+}
+#editor #matches details {
+  margin-bottom: 16px;
+}
+#editor #matches summary {
+  padding: 12px 0;
+  font-size: 14px;
+}
+#editor #label-text {
+  min-height: 120px;
+}
+.label-focus summary {
+  font-size: 14px;
+  padding: 14px 0;
+}
+.label-focus canvas {
+  display: block;
+  width: 100%;
+  height: 156px;
+  object-fit: contain;
+  background: var(--bg);
+  border-radius: 12px;
+}
+.label-focus label {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  align-items: center;
+  margin: 0;
+}
+.label-focus p {
+  margin: 0 0 10px;
+}
+.label-focus input {
+  accent-color: var(--gold);
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.label-focus button {
+  width: 100%;
+  margin-top: 6px;
+  margin-bottom: 16px;
+}
+
+/* Compact paired cards allow separate markets and fee conventions. */
+.market {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.market-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr));
+  margin: 12px 0;
+}
+.market-grid article {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: none;
+}
+.market-grid article b {
+  font-size: 17px;
+  color: var(--ink);
+}
+.market-grid article span {
+  line-height: 1.35;
+}
+.market-grid article small {
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  text-transform: none;
+}
+.market-grid article small:first-child {
+  color: var(--gold);
+  font-weight: 750;
+}
+.market-grid a {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.market p {
+  margin: 8px 0;
+}
+.market [role="status"]:empty {
+  display: none;
+}
+
+.market a {
+  color: var(--gold);
+  text-underline-offset: 3px;
+}
+
+/* Let live scan actions scroll clear of the editor footer on small screens. */
+#editor:has(#live-label[open]) footer {
+  position: static;
+}
+#live-label .live-review {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+#live-label .live-crop {
+  overflow-wrap: anywhere;
+}
+
+/* Collection and editor, 2.1 */
+:root {
+  --bg: #f5f4ed;
+  --panel: #fffef9;
+  --ink: #142822;
+  --soft: #495d56;
+  --line: #d6ddd5;
+  --tint: #e3efe8;
+  --gold: #75480d;
+  --accent: #f1c384;
+}
+:root[data-mode="Dark"] {
+  --bg: #101918;
+  --panel: #1b2926;
+  --ink: #fff9ee;
+  --soft: #c0ceca;
+  --line: #3b504b;
+  --tint: #304641;
+  --gold: #f3c88f;
+  --accent: #f1c384;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="Light"]) {
+    --bg: #101918;
+    --panel: #1b2926;
+    --ink: #fff9ee;
+    --soft: #c0ceca;
+    --line: #3b504b;
+    --tint: #304641;
+    --gold: #f3c88f;
+    --accent: #f1c384;
+  }
+}
+.top {
+  padding-block: 16px;
+}
+.hero {
+  background: none;
+  color: var(--ink);
+  padding: 4px 0 8px;
+  border-radius: 0;
+}
+.hero small {
+  color: var(--soft);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+}
+.hero h1 {
+  margin: 6px 0 15px;
+  font-size: clamp(2rem, 6vw, 3rem);
+}
+.stats {
+  color: var(--soft);
+  font-size: 0.9rem;
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+.stats div {
+  border-color: var(--line);
+  padding-inline: 15px;
+}
+.stats strong {
+  font: 700 1.25rem Manrope;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin: 0;
+}
+.search,
+.toolbar button {
+  border-radius: 16px;
+}
+.toolbar {
+  margin-block: 12px 8px;
+}
+.toolbar button,
+.heart,
+.liked {
+  min-width: 44px;
+  min-height: 44px;
+}
+.spiritBar {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  padding: 5px 4px;
+  scrollbar-width: thin;
+}
+.spiritBar:empty {
+  display: none;
+}
+.spiritBar button,
+.tabs button {
+  white-space: nowrap;
+  border-radius: 24px;
+  min-height: 44px;
+  padding: 9px 14px;
+  flex: none;
+}
+.spiritBar [aria-pressed="true"] {
+  background: var(--accent);
+  border-color: transparent;
+  color: #221e16;
+}
+.tabs button {
+  border: 0;
+  background: transparent;
+  color: var(--soft);
+}
+.tabs button.selected {
+  background: var(--tint);
+  color: var(--ink);
+  box-shadow: inset 0 -3px var(--gold);
+}
+.cards article {
+  border-radius: 20px;
+}
+.cards .info small {
+  font-size: 0.8rem;
+}
+.cards .info span {
+  font-size: 0.875rem;
+}
+.cards .info b {
+  line-height: 1.25;
+}
+.cards .info em:empty {
+  display: none;
+}
+.detail .bottle,
+.detail img {
+  width: 100%;
+  max-height: 29dvh;
+  object-fit: contain;
+  border-radius: 18px;
+}
+.specs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.specs div {
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 12px;
+}
+.specs small {
+  font-size: 0.8rem;
+  margin-bottom: 5px;
+}
+.detail dd {
+  margin-inline-start: 0;
+}
+dialog header h2 {
+  font-size: clamp(1.45rem, 6vw, 1.9rem);
+}
+dialog header {
+  gap: 10px;
+}
+dialog header button {
+  flex: none;
+}
+#editor .capture {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin: 0;
+}
+#editor .capture > * {
+  min-height: 50px;
+  font-size: 0.94rem;
+  padding: 9px 4px;
+  gap: 6px;
+  border-radius: 15px;
+}
+#editor .scan-note {
+  margin: 10px 0;
+  font-size: 0.9rem;
+}
+#editor footer {
+  position: static;
+  padding-top: 14px;
+}
+#editor .coreFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 12px;
+}
+.fieldPick,
+.stepper {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 7px 0;
+  position: relative;
+}
+.fieldPick label,
+.stepper label {
+  margin: 0;
+  flex: 1;
+}
+.fieldPick input {
+  padding-right: 50px;
+}
+.fieldPick button,
+.stepper button {
+  width: 44px;
+  min-height: 46px;
+  padding: 0;
+  font-size: 1.4rem;
+}
+.fieldPick button {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  border: 0;
+  background: var(--tint);
+  color: var(--ink);
+}
+.stepper input {
+  padding-inline: 9px;
+}
+#editor > .codeRow {
+  grid-template-columns: 1fr auto;
+  margin-top: 6px;
+}
+#editor > details {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 16px;
+  margin: 10px 0;
+  padding: 0 14px;
+}
+#editor > details > summary {
+  font-size: 0.96rem;
+  padding: 14px 0;
+  min-height: 52px;
+}
+#editor > details[open] {
+  padding-bottom: 12px;
+}
+#editor > details input,
+#editor > details textarea {
+  background: var(--panel);
+}
+#editor #live-label {
+  border-color: var(--gold);
+}
+#editor #live-label summary {
+  color: var(--gold);
+}
+#editor .live-review button {
+  white-space: normal;
+  min-height: 48px;
+}
+#editor .live-review button:first-child {
+  background: var(--accent);
+  color: #21190f;
+}
+#editor #gemma-practice {
+  font-size: 0.9rem;
+}
+.settingsSearch {
+  margin-bottom: 18px;
+}
+.panels section h2 {
+  font-size: 1.43rem;
+}
+.panels p,
+dialog p {
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+.valueSwitch {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 54px;
+  font-size: 1rem;
+}
+.valueSwitch span {
+  color: var(--soft);
+}
+.valueSwitch[aria-checked="true"] span {
+  color: var(--gold);
+}
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  grid-column: 1/-1;
+  border: 0;
+  padding: 0;
+  margin: 14px 0;
+}
+.segments legend {
+  font-weight: 700;
+  margin-bottom: 9px;
+}
+.segments label {
+  flex: auto;
+  position: relative;
+  margin: 0;
+}
+.segments input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  min-height: 0;
+  height: 100%;
+  cursor: pointer;
+}
+.segments span {
+  border-radius: 13px;
+  padding: 11px 9px;
+  min-height: 46px;
+  border: 1px solid var(--line);
+  display: block;
+  font-size: 0.94rem;
+  text-align: center;
+}
+.segments input:checked + span {
+  color: #21190f;
+  background: var(--accent);
+  border-color: transparent;
+}
+.segments input:checked + span:before {
+  content: "✓ ";
+  font-weight: 800;
+}
+.segments input:focus-visible + span {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+dialog.picker {
+  height: min(680px, 85dvh);
+}
+.picker[open] {
+  display: flex;
+  flex-direction: column;
+}
+.pickList {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+}
+.pickList button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin-bottom: 6px;
+  min-height: 48px;
+}
+@media (max-width: 960px) {
+  .top nav button.primary {
+    font-size: 0;
+    background: transparent;
+    box-shadow: none;
+    gap: 0;
+    transform: none;
+    padding: 0;
+  }
+  .top nav button.primary svg {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #231b14;
+    padding: 11px;
+    margin-top: -20px;
+    box-shadow: 0 0 0 5px var(--panel);
+  }
+  .top nav button.primary:after {
+    content: "Scan";
+    font-size: 0.76rem;
+    color: var(--gold);
+    margin-top: 4px;
+  }
+  .top nav button:not(.primary) {
+    font-size: 0.74rem;
+    padding-inline: 1px;
+  }
+}
+@media (max-width: 540px) {
+  #editor .coreFields {
+    grid-template-columns: 1fr;
+  }
+  .stats div {
+    padding-inline: 10px;
+  }
+  dialog:has(#editor) {
+    max-height: 96dvh;
+    scroll-padding-block: 85px 30px;
+  }
+}
+@media (max-width: 355px) {
+  .top nav button:not(.primary) {
+    font-size: 0.68rem;
+  }
+  .toolbar button {
+    padding: 7px;
+  }
+  .stats div {
+    padding-inline: 7px;
+  }
+}
+#editor > details > summary {
+  border: 0;
+  background: none;
+  width: 100%;
+  justify-content: space-between;
+}
+#editor > details > summary:focus-visible {
+  outline-offset: 0;
+}
+#editor label:not(.file),
+.segments legend {
+  font-size: 0.94rem;
+}
+#editor footer button {
+  margin-top: 0;
+}
+.filterSpirit {
+  width: 100%;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+@media (min-height: 610px) {
+  #editor:has([name="name"]:valid):not(
+      :has(#live-label[open], #gemma-practice[open])
+    )
+    footer {
+    position: sticky;
+    top: auto;
+    bottom: -1px;
+    padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+  }
+  dialog:has(#editor) {
+    scroll-padding-bottom: 105px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button:active {
+    transform: none;
+  }
+}
+
+/* Bottle photos */
+.photoRoles,.photoTools,.photoStrip {display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.photoRoles button,.photoTools button {min-height:44px;padding:8px 11px;font-size:.9rem}
+.photoRoles small {margin-right:auto}
+.photoStrip button {flex:1;max-width:130px;min-width:0;display:grid;justify-items:center;gap:4px;font-size:.83rem;padding:6px;white-space:normal}
+.photoStrip button img {width:100%;height:76px;object-fit:contain;border-radius:8px}
+.photoRoles [aria-pressed=true],.photoStrip [aria-pressed=true] {border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#gallery .fullPhoto {width:100%;height:auto;max-height:60vh;object-fit:contain;border-radius:16px}
+#gallery{min-width:0;grid-column:1/-1}
+#editor .reviewFields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.reviewFields label:first-child {grid-column:1/-1}
+#editor .reviewFields input {width:100%;min-width:0;font-size:16px}
+#editor .reviewFields label {min-width:0;font-size:.9rem}
+#editor .capture label:has(input:disabled){opacity:.55}
+/* Device library and multi-view review */
+.moreRows {width:100%;margin:12px auto;min-height:48px}
+#editor .photoNames {margin-block:6px;padding:0 12px}
+#editor .photoNames summary {min-height:44px;display:flex;align-items:center;justify-content:space-between}
+#editor .photoNames summary::after {content:"Change";font-size:.9rem;color:var(--accent)}
+#editor .photoNames[open] summary::after {content:"Done"}
+#editor .reviewFields label {display:flex;flex-direction:column;gap:6px}
+#editor .reviewFields input {min-height:46px}
+#editor .live-crop > button {width:100%;margin-top:8px;min-height:44px}
+@media(max-width:360px){#editor .reviewFields{grid-template-columns:minmax(0,1fr)}}
+
+#editor .scanViews {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  margin-block: 4px 12px;
+}
+#editor .scanViews img {
+  min-width:0;
+  max-height: min(26svh, 245px);
+  min-height: 68px;
+  max-width: 100%;
+  object-fit:contain;
+  border-radius:10px;
+}
+#editor .reviewFields label:nth-child(2) {grid-column:1/-1}
+#editor .live-review {gap:10px}
+#editor .live-review button {min-height:48px; line-height:1.25}
+#editor .live-review button:has(+ button:last-child) {font-weight:600}
